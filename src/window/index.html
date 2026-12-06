@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- Stand-in layout so the settings work today. The look comes from the Claude
+     Design hand-off (docs/design-brief.md); its DOM and CSS replace this file. -->
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <title>MA2 APC 外掛</title>
+  <link rel="stylesheet" href="window.css">
+</head>
+<body>
+  <p id="notice" hidden></p>
+
+  <section>
+    <h2>連線狀態</h2>
+    <p>grandMA2：<span id="ma-status"></span></p>
+    <p id="ma-message" class="note" hidden></p>
+    <p>APC：<span id="apc-status"></span></p>
+  </section>
+
+  <form id="login">
+    <h2>grandMA2 登入</h2>
+    <label>連線位址 <input id="host" required></label>
+    <label>帳號 <input id="username" required></label>
+    <label>密碼 <input id="password" type="password"></label>
+    <button type="submit">儲存並重新連線</button>
+  </form>
+
+  <section>
+    <h2>設定</h2>
+    <label class="check"><input id="page-binding" type="checkbox"> 頁碼綁定</label>
+    <p class="note">打開後 APC 換頁會帶動 onPC 的畫面一起換頁。onPC 目前的頁碼讀不到，所以在 onPC 換頁不會帶動 APC。</p>
+    <label>配置 <select id="profile"></select></label>
+    <button id="open-web" type="button">開啟自訂網頁</button>
+    <p class="note">在瀏覽器指定功能列與側鍵的用途、管理配置。<span id="web-url"></span></p>
+    <label class="check"><input id="auto-start" type="checkbox"> 開機時自動啟動</label>
+  </section>
+
+  <script src="window.js"></script>
+</body>
+</html>

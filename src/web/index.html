@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- Stand-in layout so key assignment works today. The look comes from the Claude
+     Design hand-off (docs/design-brief.md); its DOM and CSS replace this file. -->
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MA2 APC 外掛｜自訂</title>
+  <link rel="stylesheet" href="web.css">
+</head>
+<body>
+  <header>
+    <span>按鍵頁 <b id="button-page"></b></span>
+    <span>推桿頁 <b id="fader-page"></b></span>
+    <span>欄段 <b id="segment"></b></span>
+    <span>頁碼綁定 <b id="page-binding"></b></span>
+    <span>grandMA2 <b id="ma-status"></b></span>
+    <span>APC <b id="apc-status"></b></span>
+  </header>
+  <p id="error" role="alert" hidden></p>
+
+  <main>
+    <section id="apc" aria-label="APC 示意圖">
+      <div id="pads"></div>
+      <div id="track"></div>
+      <div id="faders"></div>
+    </section>
+
+    <aside>
+      <section>
+        <h2>配置</h2>
+        <select id="profile" aria-label="目前配置"></select>
+        <div class="row">
+          <button id="profile-new">新增</button>
+          <button id="profile-copy">複製</button>
+          <button id="profile-rename">重新命名</button>
+          <button id="profile-delete">刪除</button>
+        </div>
+        <div class="row">
+          <button id="profile-export">匯出</button>
+          <button id="profile-import">匯入</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <label>暗階亮度 <output id="dim-value"></output>
+          <input id="dim" type="range" min="0.05" max="1" step="0.05">
+        </label>
+      </section>
+
+      <section id="editor">
+        <h2 id="editor-title">按鍵用途</h2>
+        <p id="editor-empty" class="note">點功能列（下面兩排 Pad）或右側的側鍵來指定用途。</p>
+        <form id="editor-form" hidden>
+          <label>用途
+            <select id="key-type">
+              <option value="">不使用</option>
+              <option value="buttonPage">頁碼鍵：按鍵頁</option>
+              <option value="faderPage">頁碼鍵：推桿頁</option>
+              <option value="segment">欄段鍵</option>
+              <option value="command">自訂指令鍵</option>
+            </select>
+          </label>
+          <label id="field-page">第幾頁 <input id="key-page" type="number" min="1" max="10000" step="1"></label>
+          <label id="field-segment">欄段
+            <select id="key-segment"><option value="left">左段</option><option value="right">右段</option></select>
+          </label>
+          <label id="field-name">名稱 <input id="key-name" maxlength="40"></label>
+          <label id="field-command">grandMA2 指令 <input id="key-command" placeholder="例如 Go Macro 5"></label>
+          <label id="field-color">顏色 <input id="key-color" type="color"></label>
+          <button type="submit">套用</button>
+        </form>
+      </section>
+    </aside>
+  </main>
+
+  <script src="web.js"></script>
+</body>
+</html>

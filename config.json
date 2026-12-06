@@ -1,0 +1,32 @@
+{
+  "pageBinding": false,
+  "dimLevel": 0.4,
+  "functionRow": [
+    { "type": "buttonPage", "page": 1 },
+    { "type": "buttonPage", "page": 2 },
+    { "type": "buttonPage", "page": 3 },
+    { "type": "buttonPage", "page": 4 },
+    { "type": "buttonPage", "page": 5 },
+    { "type": "command", "name": "", "command": "", "color": "#FFFFFF" },
+    { "type": "command", "name": "", "command": "", "color": "#FFFFFF" },
+    { "type": "command", "name": "", "command": "", "color": "#FFFFFF" },
+    { "type": "faderPage", "page": 1 },
+    { "type": "faderPage", "page": 2 },
+    { "type": "faderPage", "page": 3 },
+    { "type": "faderPage", "page": 4 },
+    { "type": "faderPage", "page": 5 },
+    { "type": "command", "name": "", "command": "", "color": "#FFFFFF" },
+    { "type": "command", "name": "", "command": "", "color": "#FFFFFF" },
+    { "type": "command", "name": "", "command": "", "color": "#FFFFFF" }
+  ],
+  "sideKeys": [
+    { "type": "segment", "segment": "left" },
+    { "type": "segment", "segment": "right" },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+  ]
+}
