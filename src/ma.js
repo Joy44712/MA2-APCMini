@@ -2,8 +2,13 @@
 // and reconnects by itself when onPC goes away and comes back.
 //
 // Every way a connection can go bad ends in lost(), which throws the socket
-// away and starts over from nothing after RETRY_MS. Nothing is carried from one
-// attempt to the next, so a bad state cannot survive a retry.
+// away and tries again after RETRY_MS.
+//
+// grandMA2 allows only a few remote sessions and keeps one that was not logged
+// out until onPC restarts. So the session id is remembered (onSession) and
+// presented again on the next start: grandMA2 then hands the same session back
+// instead of using up another one. An id it no longer knows is answered with
+// session 0, and a new one is asked for.
 import { createHash } from "node:crypto";
 
 const RETRY_MS = 3000;
@@ -12,10 +17,13 @@ const SILENCE_MS = 5000; // grandMA2 answers the keepalive every second; longer 
 
 const REFUSED = "grandMA2 拒絕登入：帳號或密碼錯誤，或該使用者不可遠端登入";
 
-export function createMa({ host, username, password, onConnect, onDisconnect, onPlaybacks, onError }) {
+export function createMa({
+  host, username, password, session: remembered = 0, onSession = () => {},
+  onConnect, onDisconnect, onPlaybacks, onHistory = () => {}, onError,
+}) {
   const url = `ws://${host.includes(":") ? host : `${host}:80`}/`;
   let ws = null;
-  let session = 0;
+  let session = remembered;
   let loggedIn = false;
   let closing = false;
   let retryTimer = null;
@@ -26,6 +34,12 @@ export function createMa({ host, username, password, onConnect, onDisconnect, on
   const fail = (text) => {
     if (text !== lastError) onError(text);
     lastError = text;
+  };
+
+  const remember = (id) => {
+    if (id === session) return;
+    session = id;
+    onSession(id);
   };
 
   const raw = (obj) => {
@@ -55,10 +69,9 @@ export function createMa({ host, username, password, onConnect, onDisconnect, on
 
   function connect() {
     retryTimer = null;
-    // Always ask for a new session. grandMA2 forgets sessions when it restarts
-    // and answers an id it does not know with session 0, not with a login prompt.
-    session = 0;
     lastHeard = Date.now();
+    let presented = 0; // the session id this connection opened with
+    let loginSent = false;
     const socket = new WebSocket(url);
     ws = socket;
 
@@ -66,15 +79,30 @@ export function createMa({ host, username, password, onConnect, onDisconnect, on
       if (typeof e.data !== "string") return;
       lastHeard = Date.now();
       const obj = JSON.parse(e.data);
-      if (obj.status === "server ready") return raw({ session: 0 });
+      if (obj.status === "server ready") {
+        presented = session;
+        return raw({ session });
+      }
       if (obj.session === -2 || "connections_limit_reached" in obj) {
         return lost(socket, "grandMA2 的遠端連線數已滿，稍後自動重試");
       }
       if (obj.session === -1) return lost(socket, REFUSED);
-      // Session 0 after the handshake: grandMA2 does not know us (any more).
-      if (obj.session === 0) return lost(socket, "grandMA2 沒有給連線編號，稍後自動重試");
-      if (obj.session > 0) session = obj.session;
-      if (obj.forceLogin) {
+      if (obj.session === 0) {
+        if (presented === 0) return lost(socket, "grandMA2 沒有給連線編號，稍後自動重試");
+        // grandMA2 no longer knows the session we came with (it was restarted): ask for a new one.
+        presented = 0;
+        loginSent = false;
+        remember(0);
+        if (loggedIn) {
+          loggedIn = false;
+          onDisconnect();
+        }
+        return raw({ session: 0 });
+      }
+      if (obj.session > 0) remember(obj.session);
+      // Log in on a new session and on one picked up again alike; grandMA2 accepts both.
+      if (obj.session > 0 && !loggedIn && !loginSent) {
+        loginSent = true;
         return raw({
           requestType: "login",
           username,
@@ -90,6 +118,7 @@ export function createMa({ host, username, password, onConnect, onDisconnect, on
         return onConnect();
       }
       if (obj.responseType === "playbacks") onPlaybacks(obj);
+      if (obj.responseType === "commandHistory") onHistory(obj);
     };
 
     const gone = () => lost(socket, `連不上 grandMA2（${host}），稍後自動重試`);
@@ -117,7 +146,10 @@ export function createMa({ host, username, password, onConnect, onDisconnect, on
       clearInterval(watchdog);
       clearTimeout(retryTimer);
       // Give the session back so repeated starts do not use up grandMA2's remote slots.
-      if (loggedIn) raw({ requestType: "close", session, maxRequests: 0 });
+      if (loggedIn) {
+        raw({ requestType: "close", session, maxRequests: 0 });
+        remember(0);
+      }
       loggedIn = false;
       const socket = ws;
       ws = null; // so the close below is not reported as a lost connection

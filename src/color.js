@@ -11,11 +11,14 @@ export function scale(rgb, level) {
   return rgb.map((v) => Math.round(v * level));
 }
 
+const STOCK_SEQUENCE = "#FFFF80"; // border grandMA2 gives a Sequence that has no appearance colour
+
 /**
- * Colour to show for an Executor's appearance. grandMA2 reports a grey border
- * when no appearance colour is set; those show as white.
+ * Colour to show for an Executor's appearance. Without an appearance colour
+ * grandMA2 reports a grey border, or pale yellow for a Sequence; those show as white.
  */
 export function appearanceRgb(hex) {
+  if (hex.toUpperCase() === STOCK_SEQUENCE) return [255, 255, 255];
   const rgb = hexToRgb(hex);
   const max = Math.max(...rgb);
   const min = Math.min(...rgb);

@@ -52,13 +52,14 @@ function healthy() {
     if (msg.requestType === "login") return send({ responseType: "login", result: known.has(msg.session) });
   };
   behave.restart = () => { known = new Set(); };
+  behave.sessions = () => known.size;
   return behave;
 }
 
-function client(host) {
+function client(host, session = 0, onSession = () => {}) {
   const events = [];
   const ma = createMa({
-    host, username: "u", password: "p",
+    host, username: "u", password: "p", session, onSession,
     onConnect: () => events.push("up"),
     onDisconnect: () => events.push("down"),
     onPlaybacks: () => {},
@@ -119,4 +120,28 @@ test("keeps trying while the login is refused and gets in once it is accepted", 
   refuse = false;
   assert.equal(await c.until(1, 6000), 1);
   c.ma.close(); server.stop();
+});
+
+test("a start after a crash takes its old session back and does not use up another", async () => {
+  const behave = healthy();
+  const server = await fakeMa(behave);
+  let kept = 0;
+  const first = client(server.host, 0, (id) => { kept = id; });
+  assert.equal(await first.until(1, 2000), 1);
+  assert.ok(kept > 0, "the session id must be handed out for safekeeping");
+  // The first program dies without logging out; a new one starts with the id it kept.
+  const second = client(server.host, kept);
+  assert.equal(await second.until(1, 2000), 1);
+  assert.equal(behave.sessions(), 1, "grandMA2 has a limited number of sessions");
+  first.ma.close(); second.ma.close(); server.stop();
+});
+
+test("a clean exit forgets the session id, since grandMA2 has freed it", async () => {
+  const server = await fakeMa(healthy());
+  let kept = -1;
+  const c = client(server.host, 0, (id) => { kept = id; });
+  assert.equal(await c.until(1, 2000), 1);
+  c.ma.close();
+  assert.equal(kept, 0);
+  server.stop();
 });

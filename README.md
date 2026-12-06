@@ -12,10 +12,13 @@
 - `npm run headless`：不開視窗，直接用專案資料夾的 `login.json`、`config.json` 跑核心，按 Ctrl+C 結束。開發測試用。
 - `npm test`：檢查 Pad 對應、追上才接手、grandMA2 斷線後自動連回、配置的規則。
 
-grandMA2 只允許少數幾個遠端連線，沒有正常登出的連線會一直佔著名額，直到 onPC 重開。外掛正常結束（系統匣「結束」、Ctrl+C）都會登出；請不要用工作管理員強制結束。
+- 紀錄檔：`%APPDATA%ma2-apcminilog.txt`，系統匣選「開啟紀錄檔」可直接打開。記錄啟動、結束、連線狀態變化、設定變更與程式錯誤，不含密碼。超過 1 MB 會另存成 `log.old.txt`。
+
+grandMA2 只允許少數幾個遠端連線。外掛會記住自己的連線編號，就算被強制結束或當掉，下次啟動也會接回同一條連線，不會多佔名額。
 
 同一時間只能開一個（桌面程式、headless、舊程式三者擇一），否則會搶 APC。
 
 - [規格](docs/SPEC.md)
 - [用語表](CONTEXT.md)
 - [介面設計需求](docs/design-brief.md)
+- [介面狀態與文字清單](docs/ui-states.md)

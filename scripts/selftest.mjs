@@ -4,6 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { padCell, padNote, buttonExecIndex, faderExecIndex } from "../src/layout.js";
 import { createPickup, retarget, move } from "../src/pickup.js";
+import { parseFeedback } from "../src/feedback.js";
+import { appearanceRgb } from "../src/color.js";
 
 test("pads map to the Executor at the same place on the grandMA2 page", () => {
   assert.deepEqual(padCell(56), { row: 0, col: 0 }); // top-left pad
@@ -39,4 +41,27 @@ test("pointing the fader at another Executor makes it wait again", () => {
   assert.equal(move(p, 0.6, 1), false);
   retarget(p, 0.6);
   assert.equal(p.picked, true); // already at the new level
+});
+
+test("the newest feedback line wins, colour codes and unrelated lines are ignored", () => {
+  // As grandMA2 3.9.60 really prints them, newest first.
+  const rows = [
+    ["SpecialMaster 2.1 Grand   62.50%        "],
+    ["#[32m                  Name   #[31mValue    #[32mInfo  #[37m"],
+    ["Executing : #[32mList#[37m #[32mSpecialMaster#[37m 2.1"],
+    ["Global : $CHANNELPAGE = 5"],
+    ["Global : $BUTTONPAGE = 2"],
+    ["Global : $FADERPAGE = 3"],
+    ["SpecialMaster 2.1 Grand  100.00%        "],
+    ["Global : $BUTTONPAGE = 9"],
+  ];
+  assert.deepEqual(parseFeedback(rows), { grandMaster: 0.625, buttonPage: 2, faderPage: 3 });
+  assert.deepEqual(parseFeedback([["Logged in as User 'x'"]]), { grandMaster: null, buttonPage: null, faderPage: null });
+});
+
+test("Executors without an appearance colour of their own show white", () => {
+  assert.deepEqual(appearanceRgb("#3D3D3D"), [255, 255, 255]); // grey border
+  assert.deepEqual(appearanceRgb("#FFFF80"), [255, 255, 255]); // grandMA2's stock colour for a Sequence
+  assert.deepEqual(appearanceRgb("#FFFF00"), [255, 255, 0]); // a yellow the user picked stays yellow
+  assert.deepEqual(appearanceRgb("#7F0000"), [255, 0, 0]); // dark colours are brightened to be visible
 });

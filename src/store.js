@@ -27,3 +27,23 @@ export function saveSettings(file, settings) {
   writeFileSync(temp, JSON.stringify(settings, null, 2));
   renameSync(temp, file);
 }
+
+/** The grandMA2 session id kept from the last run, or 0. */
+export function loadSession(file) {
+  try {
+    const id = JSON.parse(readFileSync(file, "utf8"));
+    return Number.isInteger(id) && id > 0 ? id : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Remember the grandMA2 session id so the next start can pick the same session up. */
+export function saveSession(file, id) {
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(id));
+  } catch {
+    // Not being able to remember only costs a session slot after a crash; never worth stopping for.
+  }
+}

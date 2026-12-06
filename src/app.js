@@ -4,8 +4,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCore } from "./core.js";
-import { loadSettings, saveSettings } from "./store.js";
+import { loadSettings, saveSettings, loadSession, saveSession } from "./store.js";
 import { startWeb } from "./web.js";
+import { createLog } from "./log.js";
 import {
   addProfile, copyProfile, renameProfile, deleteProfile, selectProfile,
   setKey, setDimLevel, exportProfile, importProfile,
@@ -24,6 +25,9 @@ let settings; // in memory the password is plain text; on disk it is encrypted
 let settingsFile;
 let core;
 let web = null;
+let log = () => {};
+let logFile;
+let lastStatusLine = "";
 let shippedProfile; // what a new 配置 starts as
 let win = null;
 let tray = null;
@@ -111,6 +115,7 @@ async function act(action) {
   const run = ACTIONS[action?.action];
   if (!run) throw new Error("不認得的操作");
   const result = run(action);
+  log(`配置變更：${action.action}${action.name ? `「${action.name}」` : ""}`);
   await settingsChanged();
   return result;
 }
@@ -150,6 +155,9 @@ function trayIcon() {
 }
 
 function onStatus(status) {
+  const line = `grandMA2：${status.maMessage ?? STATUS_TEXT[status.ma]}｜APC：${status.apc ? "已連線" : "找不到"}`;
+  if (line !== lastStatusLine) log(line);
+  lastStatusLine = line;
   win?.webContents.send("status", status);
   web?.broadcast();
   tray?.setToolTip(`MA2 APC 外掛\ngrandMA2：${STATUS_TEXT[status.ma]}\nAPC：${status.apc ? "已連線" : "找不到"}`);
@@ -157,6 +165,7 @@ function onStatus(status) {
 
 function quit() {
   quitting = true;
+  log("結束");
   core.close();
   web?.close();
   setTimeout(() => app.exit(0), 250); // let the lights-off and logout messages go out
@@ -181,20 +190,33 @@ async function start() {
   });
   await app.whenReady();
 
+  logFile = path.join(app.getPath("userData"), "log.txt");
+  log = createLog(logFile);
+  log(`啟動 ${app.getVersion()}`);
   settingsFile = path.join(app.getPath("userData"), "settings.json");
   await load();
-  core = createCore({ login: settings.login, config: coreConfig(), onStatus });
+  if (notice) log(notice);
+  const sessionFile = path.join(app.getPath("userData"), "session.json");
+  core = createCore({
+    login: settings.login,
+    config: coreConfig(),
+    onStatus,
+    session: loadSession(sessionFile),
+    onSession: (id) => saveSession(sessionFile, id),
+  });
 
   ipcMain.handle("get-state", windowState);
   ipcMain.handle("save-login", async (_e, { host, username, password }) => {
     // An empty password field means "keep the one already saved".
     settings.login = { host: host.trim() || "127.0.0.1", username: username.trim(), password: password || settings.login.password };
     await save();
+    log(`登入設定已更新：${settings.login.username}@${settings.login.host}`);
     core.setLogin(settings.login);
     return windowState();
   });
   ipcMain.handle("set-page-binding", async (_e, on) => {
     settings.pageBinding = Boolean(on);
+    log(`頁碼綁定：${settings.pageBinding ? "開" : "關"}`);
     await settingsChanged();
     return windowState();
   });
@@ -221,10 +243,13 @@ async function start() {
     exportFile: (name) => ({ filename: `${name}.配置.json`, text: exportProfile(settings, name) }),
   });
 
+  log(`自訂網頁：${web.url}`);
+
   tray = new Tray(trayIcon());
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "開啟視窗", click: showWindow },
     { label: "開啟自訂網頁", click: openWeb },
+    { label: "開啟紀錄檔", click: () => shell.openPath(logFile) },
     { type: "separator" },
     { label: "結束", click: quit },
   ]));
@@ -237,6 +262,7 @@ async function start() {
 // left behind stays taken until onPC is restarted.
 process.on("uncaughtException", (e) => {
   console.error(e);
+  log(`程式錯誤：${e?.stack ?? e}`);
   if (core && !quitting) quit();
   else app.exit(1);
 });

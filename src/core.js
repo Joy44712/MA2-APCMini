@@ -9,8 +9,11 @@ import {
 import { OFF, hexToRgb, scale, appearanceRgb } from "./color.js";
 import { createPickup, retarget, move } from "./pickup.js";
 import { WAVE_MS, chaseRgb, waveRgb } from "./anim.js";
+import { FEEDBACK_COMMANDS, parseFeedback } from "./feedback.js";
 
 const POLL_MS = 100;
+const FEEDBACK_MS = 1000; // how often the Grand Master level and onPC's pages are read back
+const SETTLE_MS = 2000; // after a change of ours, how long a read-back may still show the old value
 const FRAME_MS = 66; // animation frame time
 const KEY_DIM = 0.12; // unselected function-row keys; low so the selected page stands out
 const OWN_MOVE_MS = 500; // how long a value change in grandMA2 is taken to be our own
@@ -22,16 +25,19 @@ const KEY_RGB = { buttonPage: PAGE_RGB, faderPage: PAGE_RGB, segment: [255, 255,
 
 /**
  * login: { host, username, password }. config: { pageBinding, dimLevel, functionRow, sideKeys }.
+ * session / onSession: the grandMA2 session id to pick up again, and where to keep it (see ma.js).
  * onStatus is called with { ma: "connecting" | "connected" | "error", maMessage, apc } on every change.
  */
-export function createCore({ login, config, onStatus }) {
+export function createCore({ login, config, onStatus, session = 0, onSession = () => {} }) {
   const pages = { button: 0, fader: 0 }; // APC 頁碼, zero-based
   let segment = "left";
   let shift = false;
   let waitingSince = Date.now(); // when grandMA2 was last lost
   let waveStart = -Infinity; // when grandMA2 last connected
   let quitting = false;
-  let masterSent = null; // last Grand Master level sent; grandMA2 does not report it back
+  let masterLevel = null; // Grand Master, 0-1: read back from grandMA2, or the last level sent
+  let masterSentAt = 0;
+  let pageChangedAt = 0; // when the APC last changed page itself
   const buttons = new Map(); // exec index -> { stored, running, rgb }
   const faders = new Map(); // exec index -> { stored, running, value }
   const held = new Map(); // note -> what to do on release
@@ -147,13 +153,38 @@ export function createCore({ login, config, onStatus }) {
     ma.request({ ...common, startIndex: [0], itemsCount: [15], pageIndex: pages.fader, itemsType: [2], view: 2, execButtonViewMode: 1 });
   }
 
-  function setPage(kind, index) {
+  /** `fromMa`: the page was changed on onPC and the APC is following, so nothing is sent back. */
+  function setPage(kind, index, fromMa = false) {
     if (pages[kind] === index) return;
     pages[kind] = index;
     (kind === "button" ? buttons : faders).clear();
     syncPickups();
-    if (config.pageBinding) ma.command(`${PAGE_KEYWORD[kind]} ${index + 1}`);
+    if (!fromMa) {
+      pageChangedAt = Date.now();
+      if (config.pageBinding) ma.command(`${PAGE_KEYWORD[kind]} ${index + 1}`);
+    }
     requestPlaybacks();
+  }
+
+  function requestFeedback() {
+    ma.command(FEEDBACK_COMMANDS.grandMaster);
+    if (config.pageBinding) ma.command(FEEDBACK_COMMANDS.pages);
+    ma.request({ requestType: "commandHistory", cntCols: 120, cntRows: 60, offCol: 0, offRow: 0, maxRequests: 1 });
+  }
+
+  function onHistory(obj) {
+    const seen = parseFeedback(obj.data ?? []);
+    const now = Date.now();
+    if (seen.grandMaster !== null && now - masterSentAt > SETTLE_MS && seen.grandMaster !== masterLevel) {
+      // Changed on the grandMA2 side: the ninth fader has to catch up again.
+      masterLevel = seen.grandMaster;
+      retarget(pickups[MASTER], masterLevel);
+    }
+    if (config.pageBinding && now - pageChangedAt > SETTLE_MS) {
+      if (seen.buttonPage !== null) setPage("button", seen.buttonPage - 1, true);
+      if (seen.faderPage !== null) setPage("fader", seen.faderPage - 1, true);
+    }
+    render();
   }
 
   /** Press an Executor's first button; the release goes to the same Executor even if the view changes meanwhile. */
@@ -200,16 +231,17 @@ export function createCore({ login, config, onStatus }) {
     if (initial) {
       // Position reported when the APC connects: note it, send nothing.
       p.physical = position;
-      if (index === MASTER) retarget(p, masterSent ?? 1);
+      if (index === MASTER) retarget(p, masterLevel ?? 1);
       else p.key = undefined; // forces syncPickups to re-aim
       syncPickups();
       return render();
     }
     if (index === MASTER) {
-      // Until the first move is sent the Grand Master is assumed to be at full.
+      // Should the level ever not be readable, the Grand Master is assumed to be at full.
       if (!ma.connected) { p.physical = position; return; }
-      if (move(p, position, masterSent ?? 1)) {
-        masterSent = position;
+      if (move(p, position, masterLevel ?? 1)) {
+        masterLevel = position;
+        masterSentAt = Date.now();
         ma.command(`SpecialMaster 2.1 At ${Math.round(position * 100)}`);
       }
       return;
@@ -240,9 +272,12 @@ export function createCore({ login, config, onStatus }) {
       host: login.host || "127.0.0.1",
       username: login.username,
       password: login.password,
-      onConnect: () => { setStatus({ ma: "connected", maMessage: null }); waveStart = Date.now(); requestPlaybacks(); },
+      session,
+      onSession: (id) => { session = id; onSession(id); },
+      onConnect: () => { setStatus({ ma: "connected", maMessage: null }); waveStart = Date.now(); requestPlaybacks(); requestFeedback(); },
       onDisconnect: () => { setStatus({ ma: "connecting", maMessage: null }); waitingSince = Date.now(); },
       onPlaybacks,
+      onHistory,
       onError: (text) => setStatus({ ma: "error", maMessage: text }),
     });
   }
@@ -257,6 +292,7 @@ export function createCore({ login, config, onStatus }) {
   });
 
   const pollTimer = setInterval(requestPlaybacks, POLL_MS);
+  const feedbackTimer = setInterval(requestFeedback, FEEDBACK_MS);
   let animating = true;
   const frameTimer = setInterval(() => {
     // One extra frame after an animation ends puts the normal display back.
@@ -300,7 +336,7 @@ export function createCore({ login, config, onStatus }) {
         segment: seg,
         pads,
         strips,
-        master: { value: masterSent, waiting: !pickups[MASTER].picked },
+        master: { value: masterLevel, waiting: !pickups[MASTER].picked },
       };
     },
 
@@ -319,6 +355,7 @@ export function createCore({ login, config, onStatus }) {
     close() {
       quitting = true;
       clearInterval(pollTimer);
+      clearInterval(feedbackTimer);
       clearInterval(frameTimer);
       for (let note = 0; note < 64; note++) apc.setPad(note, OFF);
       apc.flush();

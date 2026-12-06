@@ -69,8 +69,10 @@ Executor 的外觀顏色舊程式已有使用，應讀得到，仍需確認。
 2026-12-06 實測結果（onPC 3.9.60.68）：
 
 - Executor 的名稱（`tt.t`）與外觀顏色（`bdC`）讀得到。
-- onPC 目前頁碼讀不到：回應的 `iPage` 只是把要求的頁碼（從 1 起算）送回來。頁碼綁定走退路，只有 APC 帶動 onPC。
-- Grand Master 目前數值沒找到讀法，走退路。
+- `playbacks` 回應的 `iPage` 只是把要求的頁碼（從 1 起算）送回來，不是 onPC 目前的頁碼。
+- onPC 目前頁碼與 Grand Master 數值讀得到，但要繞路：用 `command` 送 `ListVar *PAGE`、`List SpecialMaster 2.1`，再用 `{"requestType":"commandHistory","cntCols":…,"cntRows":…,"offCol":0,"offRow":0}` 把指令回饋讀回來（最新的一行在最前面）。每個遠端連線有自己的指令回饋，不會出現在 onPC 的畫面上。外掛每秒讀一次，所以兩條退路都不啟用：頁碼綁定是雙向的，第 9 支推桿追上 Grand Master 的實際數值就接手。
+- `$BUTTONPAGE`、`$FADERPAGE` 是登入使用者的頁碼；onPC 操作者與外掛用不同使用者登入時，頁碼綁定不會連動（未實測）。
+- 沒登出就消失的連線可以接回：下次連線時送出同一個連線編號，grandMA2 會回同一個編號且仍是登入狀態。外掛把編號存在 `session.json`，啟動時先接回，所以不會累積佔用名額。grandMA2 不認得的編號會回 `session: 0`，此時再送 `{"session":0}` 可在同一條連線取得新編號。
 - 用完的連線要送 `{"requestType":"close"}` 還回去，否則幾次之後 onPC 會回 `connections_limit_reached`，要重開 onPC 才恢復。
 
 ## 參考：APC Mini MK2 的 MIDI 編號

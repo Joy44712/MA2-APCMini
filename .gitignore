@@ -4,3 +4,4 @@ out/
 login.json
 .env
 probe-out.json
+session.json
