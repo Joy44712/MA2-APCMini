@@ -5,7 +5,7 @@
   "main": "src/app.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test scripts/selftest.mjs scripts/reconnect-test.mjs scripts/profiles-test.mjs",
+    "test": "node --test --experimental-test-module-mocks scripts/selftest.mjs scripts/reconnect-test.mjs scripts/profiles-test.mjs scripts/core-test.mjs",
     "headless": "node src/main.js",
     "dist": "electron-builder --win"
   },
