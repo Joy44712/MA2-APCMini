@@ -3,7 +3,8 @@
 // is sent as an action (/api/act) and the app answers with the settings as they now are.
 const XC = [["#FF3B30", "紅"], ["#FF9500", "橙"], ["#FFD60A", "黃"], ["#34C759", "綠"], ["#32D2F5", "青"], ["#2F6BFF", "藍"], ["#BF5AF2", "紫"], ["#F2F2EE", "白"]];
 // Ready-made 自訂指令鍵: [name on the Pad, grandMA2 command]. Picking one fills both fields.
-const PRESETS = [["Go+", "Go+"], ["Go-", "Go-"], ["Clear", "Clear"], ["Oops", "Oops"], ["Full", "At 100"], ["At", "At"], ["Please", "Please"]];
+// Whole command lines only: grandMA2 runs each one at once, so a lone "At" or "Please" key cannot exist.
+const PRESETS = [["Go+", "Go"], ["Go-", "GoBack"], ["Clear", "Clear"], ["Oops", "Oops"], ["Full", "At 100"]];
 const KEY_HEX = { buttonPage: "#8C00FF", faderPage: "#8C00FF", segment: "#F2F2EE" };
 const AREA = { fn: "functionRow", side: "sideKeys" };
 const PAGE_MAX = 10000;
@@ -84,6 +85,7 @@ function describe(a) {
   if (!a) return null;
   if (a.type === "buttonPage" || a.type === "faderPage") { const button = a.type === "buttonPage"; return { top: button ? "按鍵頁" : "推桿頁", val: String(a.page), color: KEY_HEX[a.type], lit: live[button ? "buttonPage" : "faderPage"] === a.page }; }
   if (a.type === "segment") return { top: "欄段", val: a.segment === "left" ? "左段" : "右段", color: KEY_HEX.segment, lit: live.segment === a.segment };
+  if (a.type === "hardkey") return { top: "實體鍵", val: (state.hardkeys.find((k) => k[0] === a.key) ?? [0, a.key])[1], color: a.color, lit: false };
   const nm = a.name || (a.command || "").slice(0, 10) || "未命名";
   return { top: "指令", val: nm, color: a.color, lit: false };
 }
@@ -162,20 +164,23 @@ function renderAssign() {
   }
   const a = key(), d = describe(a), isSide = sel.zone === "side";
   const pos = isSide ? `側鍵第 ${sel.i + 1} 顆` : `功能列第 ${7 + Math.floor(sel.i / 8)} 排，第 ${sel.i % 8 + 1} 顆`;
-  const type = !a ? "none" : a.type === "segment" ? "segment" : a.type === "command" ? "cmd" : "page";
-  const types = [["page", "頁碼鍵"], ["segment", "欄段鍵"], ["cmd", "自訂指令鍵"], ["none", "不使用"]];
-  const desc = { page: "按下後切到指定的頁；目前所在的頁會亮。", segment: "切換 APC 顯示 grandMA2 的第 1–8 欄或第 9–15 欄。", cmd: "按下這顆時，送出下面這一條 grandMA2 指令。", none: "這顆鍵按了不會有反應。" }[type];
+  const type = !a ? "none" : a.type === "segment" ? "segment" : a.type === "command" ? "cmd" : a.type === "hardkey" ? "hard" : "page";
+  const types = [["page", "頁碼鍵"], ["segment", "欄段鍵"], ["hard", "控台實體鍵"], ["cmd", "自訂指令鍵"], ["none", "不使用"]];
+  const desc = { page: "按下後切到指定的頁；目前所在的頁會亮。", segment: "切換 APC 顯示 grandMA2 的第 1–8 欄或第 9–15 欄。", cmd: "按下這顆時，送出下面這一條 grandMA2 指令。", hard: "等於按下 grandMA2 控台上的這顆鍵，可以和控台的其他鍵接著按。", none: "這顆鍵按了不會有反應。" }[type];
   const pv = d ? (isSide ? `background:var(--panel);color:var(--text)` : padStyle(d.color, d.lit)) : "background:transparent;border:1px dashed var(--line-strong);color:var(--muted)";
   let fields = "";
   if (type === "page") fields = `<div class="field"><span class="label" id="pg-t-l">哪一種頁</span><div class="seg" role="group" aria-labelledby="pg-t-l"><button data-f="type" data-v="buttonPage" aria-pressed="${a.type === "buttonPage"}">按鍵頁</button><button data-f="type" data-v="faderPage" aria-pressed="${a.type === "faderPage"}">推桿頁</button></div></div>
     <div class="field"><label class="label" for="pg-n">第幾頁</label><input id="pg-n" class="input num" type="number" inputmode="numeric" min="1" max="${PAGE_MAX}" value="${a.page}" aria-describedby="pg-err" style="width:140px"><div class="error-text" id="pg-err" hidden></div></div>`;
   if (type === "segment") fields = `<div class="field"><span class="label" id="sg-l">切到</span><div class="seg" role="group" aria-labelledby="sg-l"><button data-f="segment" data-v="left" aria-pressed="${a.segment === "left"}">左段（1–8 欄）</button><button data-f="segment" data-v="right" aria-pressed="${a.segment === "right"}">右段（9–15 欄）</button></div></div>`;
+  const colors = () => (isSide ? `<p class="hint" style="margin:0">側鍵是單色綠燈，沒有顏色可選。</p>` : `<div class="field"><span class="label" id="col-l">Pad 顏色</span><div class="colors" role="group" aria-labelledby="col-l">${XC.map((c) => `<button data-f="color" data-v="${c[0]}" aria-label="${c[1]}" aria-pressed="${a.color === c[0]}" style="background:${c[0]}"></button>`).join("")}</div><div class="preview-pair"><span><i style="background:${a.color}${dimHex()}"></i>平常</span><span><i style="background:${a.color}"></i>按下時</span></div></div>`);
+  if (type === "hard") fields = `<div class="col"><div class="field"><label class="label" for="hk">控台上的哪一顆鍵</label><div class="select-wrap"><select id="hk" class="input select" style="width:100%">${state.hardkeys.map((k) => `<option value="${k[0]}"${k[0] === a.key ? " selected" : ""}>${esc(k[1])}</option>`).join("")}</select><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></div><span class="hint">要先開著 loopMIDI，並把 onPC 的 MIDI In Device 選成它的虛擬埠才會有作用。</span></div></div>
+    <div class="col">${colors()}</div>`;
   if (type === "cmd") fields = `<div class="col"><div class="field"><span class="label" id="ps-l">常用指令</span><div role="group" aria-labelledby="ps-l" style="display:flex;flex-wrap:wrap;gap:var(--space-2)">${PRESETS.map((p, i) => `<button class="btn btn-sm${a.name === p[0] && a.command === p[1] ? " is-active" : ""}" data-preset="${i}" aria-pressed="${a.name === p[0] && a.command === p[1]}">${p[0]}</button>`).join("")}</div><span class="hint">點一個就會填好名稱和指令，之後還可以再改。</span></div></div>
     <div class="col"><div class="field"><label class="label" for="c-name">名稱（顯示在 Pad 上）</label><input id="c-name" class="input" maxlength="40" value="${esc(a.name)}" autocomplete="off"></div></div>
     <div class="col"><div class="field"><label class="label" for="c-cmd">grandMA2 指令</label><textarea id="c-cmd" class="textarea code" rows="2" maxlength="500" spellcheck="false" style="max-height:140px">${esc(a.command)}</textarea><span class="hint">照 grandMA2 指令列的寫法輸入。</span></div>
-    ${isSide ? `<p class="hint" style="margin:0">側鍵是單色綠燈，沒有顏色可選。</p>` : `<div class="field"><span class="label" id="col-l">Pad 顏色</span><div class="colors" role="group" aria-labelledby="col-l">${XC.map((c) => `<button data-f="color" data-v="${c[0]}" aria-label="${c[1]}" aria-pressed="${a.color === c[0]}" style="background:${c[0]}"></button>`).join("")}</div><div class="preview-pair"><span><i style="background:${a.color}${dimHex()}"></i>平常</span><span><i style="background:${a.color}"></i>按下時</span></div></div>`}</div>`;
+    ${colors()}</div>`;
   put("assign", `<div class="assign"><div class="assign-head"><span class="pv" aria-hidden="true" style="${pv}">${isSide ? `<span class="led ${d && d.lit ? "is-on" : ""}"></span>` : esc(d ? d.val : "＋")}</span><div class="tt"><span class="hint">${pos}</span><b>${esc(d ? d.val : "未指定")}</b></div><button class="btn btn-icon sheet-close" id="sheet-close" aria-label="關閉" style="border-color:transparent;width:44px;height:44px"><svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button></div>
-    <div class="field"><div class="seg" role="group" aria-label="用途">${types.map((t) => `<button data-type="${t[0]}" aria-pressed="${type === t[0]}">${t[1]}</button>`).join("")}</div><span class="hint">${desc}</span></div>
+    <div class="field"><div class="seg" role="group" aria-label="用途">${types.map((t) => `<button data-type="${t[0]}" aria-pressed="${type === t[0]}"${t[0] === "none" ? ' style="grid-column:1/-1"' : ""}>${t[1]}</button>`).join("")}</div><span class="hint">${desc}</span></div>
     <div class="assign-body">${fields}</div>
     <div class="saved ${saveState === "saving" ? "is-saving" : ""}" id="saved">${savedHtml()}</div></div>`);
 }
@@ -248,7 +253,7 @@ document.addEventListener("click", (e) => {
   const ex = e.target.closest(".exec[data-tip]"); if (ex && isPhone()) { toast(ex.dataset.tip); return; }
   const ty = e.target.closest("[data-type]"); if (ty && sel) {
     const t = ty.dataset.type; if (ty.getAttribute("aria-pressed") === "true") return;
-    setA(t === "page" ? { type: "buttonPage", page: 1 } : t === "segment" ? { type: "segment", segment: "left" } : t === "cmd" ? { type: "command", name: "", command: "", color: "#34C759" } : null);
+    setA(t === "page" ? { type: "buttonPage", page: 1 } : t === "segment" ? { type: "segment", segment: "left" } : t === "cmd" ? { type: "command", name: "", command: "", color: "#34C759" } : t === "hard" ? { type: "hardkey", key: state.hardkeys[0][0], color: "#34C759" } : null);
     const n = $("c-name"); if (n) n.focus(); return;
   }
   const ps = e.target.closest("[data-preset]"); if (ps && sel) { const [name, command] = PRESETS[ps.dataset.preset]; setA({ ...key(), name, command }); $("assign").querySelector(`[data-preset="${ps.dataset.preset}"]`)?.focus(); return; }
@@ -258,6 +263,7 @@ document.addEventListener("click", (e) => {
   if (e.target.id === "sheet-close" || e.target.closest("#sheet-close") || e.target.id === "scrim-sheet") { deselect(); return; }
   if (!e.target.closest(".pop")) closeMenus();
 });
+document.addEventListener("change", (e) => { if (sel && e.target.id === "hk") { setA({ ...key(), key: e.target.value }); $("hk")?.focus(); } });
 document.addEventListener("input", (e) => {
   if (!sel) return; const a = { ...key() };
   if (e.target.id === "c-name") { a.name = e.target.value; setA(a, true); const b = $("assign").querySelector(".tt b"); if (b) b.textContent = describe(a).val; const pv = $("assign").querySelector(".pv"); if (pv && sel.zone === "fn") pv.textContent = describe(a).val; }

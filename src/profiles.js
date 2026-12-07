@@ -2,6 +2,8 @@
 // change `settings.profiles` / `settings.activeProfile` in place and throw an
 // Error with a message for the user when asked to do something not allowed.
 
+import { isHardkey } from "./hardkeys.js";
+
 const EXPORT_FORMAT = "ma2-apcmini-配置";
 const NAME_MAX = 40;
 const FUNCTION_KEYS = 16;
@@ -25,6 +27,11 @@ function cleanKey(key) {
     if (typeof key.command !== "string" || typeof key.name !== "string") fail("自訂指令鍵缺少名稱或指令");
     if (!/^#[0-9a-fA-F]{6}$/.test(key.color ?? "")) fail("顏色格式不正確");
     return { type: "command", name: key.name.trim(), command: key.command.trim(), color: key.color.toUpperCase() };
+  }
+  if (key.type === "hardkey") {
+    if (!isHardkey(key.key)) fail("不認得的控台實體鍵");
+    if (!/^#[0-9a-fA-F]{6}$/.test(key.color ?? "")) fail("顏色格式不正確");
+    return { type: "hardkey", key: key.key, color: key.color.toUpperCase() };
   }
   return fail("不認得的按鍵用途");
 }

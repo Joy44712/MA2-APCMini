@@ -8,6 +8,7 @@ import { RETRY_MS } from "./ma.js";
 import { loadSettings, saveSettings, loadSession, saveSession } from "./store.js";
 import { startWeb } from "./web.js";
 import { createLog } from "./log.js";
+import { HARDKEYS } from "./hardkeys.js";
 import {
   addProfile, copyProfile, renameProfile, deleteProfile, selectProfile,
   setKey, setDimLevel, exportProfile, importProfile,
@@ -76,7 +77,7 @@ async function load() {
   if (!settings.profiles[settings.activeProfile]) settings.activeProfile = Object.keys(settings.profiles)[0];
 }
 
-const coreConfig = () => ({ pageBinding: settings.pageBinding, ...settings.profiles[settings.activeProfile] });
+const coreConfig = () => ({ pageBinding: settings.pageBinding, keyPort: settings.keyPort ?? "", ...settings.profiles[settings.activeProfile] });
 
 /**
  * The connection status in the terms both views are drawn in.
@@ -97,6 +98,8 @@ const windowState = () => ({
   login: { host: settings.login.host, username: settings.login.username, hasPassword: settings.login.password !== "" },
   pageBinding: settings.pageBinding,
   autoStart: settings.autoStart,
+  keyPort: settings.keyPort ?? "",
+  keyPorts: core.keyPorts(),
   activeProfile: settings.activeProfile,
   profileNames: Object.keys(settings.profiles),
   status: viewStatus(),
@@ -110,6 +113,7 @@ const webState = () => ({
   profile: settings.profiles[settings.activeProfile],
   pageBinding: settings.pageBinding,
   status: viewStatus(),
+  hardkeys: HARDKEYS,
 });
 
 /** Save, apply to the APC at once, and refresh every open view. */
@@ -276,6 +280,7 @@ async function start() {
     onStatus,
     session: loadSession(sessionFile),
     onSession: (id) => saveSession(sessionFile, id),
+    onLog: log,
   });
 
   ipcMain.handle("get-state", windowState);
@@ -290,6 +295,12 @@ async function start() {
   ipcMain.handle("set-page-binding", async (_e, on) => {
     settings.pageBinding = Boolean(on);
     log(`頁碼綁定：${settings.pageBinding ? "開" : "關"}`);
+    await settingsChanged();
+    return windowState();
+  });
+  ipcMain.handle("set-key-port", async (_e, name) => {
+    settings.keyPort = String(name ?? "");
+    log(`控台實體鍵的 MIDI 埠：${settings.keyPort || "自動"}`);
     await settingsChanged();
     return windowState();
   });
@@ -347,6 +358,9 @@ process.on("uncaughtException", (e) => {
   if (core && !quitting) quit();
   else app.exit(1);
 });
+
+// The packaged app is named "MA2 APC"; keep the settings folder it has always used.
+if (app.isPackaged) app.setPath("userData", path.join(app.getPath("appData"), "ma2-apcmini"));
 
 // A second copy would fight the first one for the APC.
 if (app.requestSingleInstanceLock()) start();

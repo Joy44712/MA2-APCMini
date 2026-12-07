@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { padCell, padNote, buttonExecIndex, faderExecIndex } from "../src/layout.js";
 import { createPickup, retarget, move } from "../src/pickup.js";
-import { parseFeedback } from "../src/feedback.js";
+import { parseFeedback, parseRemotes } from "../src/feedback.js";
+import { remoteCommands } from "../src/hardkeys.js";
 import { appearanceRgb } from "../src/color.js";
 
 test("pads map to the Executor at the same place on the grandMA2 page", () => {
@@ -64,4 +65,35 @@ test("Executors without an appearance colour of their own show white", () => {
   assert.deepEqual(appearanceRgb("#FFFF80"), [255, 255, 255]); // grandMA2's stock colour for a Sequence
   assert.deepEqual(appearanceRgb("#FFFF00"), [255, 255, 0]); // a yellow the user picked stays yellow
   assert.deepEqual(appearanceRgb("#7F0000"), [255, 0, 0]); // dark colours are brightened to be visible
+});
+
+test("console keys only touch the MIDI remotes this program made", () => {
+  // As grandMA2 3.9.60 prints them, newest first; the operator's own remotes sit at 1 and 2.
+  const rows = [
+    ["Executing : #[32mList#[37m #[32mSpecialMaster#[37m 2.1"],
+    ["RemoteMidi  3 APC         8     1        Hardkey  Current Page on Master  1         Button 1  AT       "],
+    ["RemoteMidi  2 MIDI Input  2     1        Exec  531   102       Button 1  None"],
+    ["RemoteMidi  1 MIDI Input  1     1        Exec  531   101       Button 1  None"],
+    ["#[32m              Name        Note  Channel  Type  Page  Executor  Button    Keycode  CMD  Info  #[37m"],
+    ["Executing : #[32mList#[37m #[32mRemote#[37m 2.*"],
+    ["RemoteMidi  9 APC  5  1  Hardkey  x  1  Button 1  CLEAR"], // an older listing: ignored
+  ];
+  const existing = parseRemotes(rows);
+  assert.deepEqual(existing.map((r) => [r.id, r.name, r.note, r.type, r.keycode]), [
+    [1, "MIDI Input", 1, "Exec", "None"], [2, "MIDI Input", 2, "Exec", "None"], [3, "APC", 8, "Hardkey", "AT"],
+  ]);
+  assert.equal(parseRemotes([["Global : $BUTTONPAGE = 2"]]), null); // no listing yet: wait, do not write
+
+  assert.deepEqual(remoteCommands(existing, [[8, "AT"]], "1"), []); // already right: grandMA2 is left alone
+  // A second key is added after the operator's remotes; the digit 1 must go as position 87, or grandMA2 reads it as "EXEC".
+  assert.deepEqual(remoteCommands(existing, [[8, "AT"], [112, "1"]], "1"), [
+    "Store Remote 2.4", "Assign Remote 2.4 /name=APC",
+    "Assign Remote 2.4 /note=112 /channel=1 /type=hardkey", "Assign Remote 2.4 /keycode=87",
+  ]);
+  // Ours listens on another channel than asked for: it is rewritten.
+  assert.deepEqual(remoteCommands(existing, [[8, "AT"]], "16"), ["Assign Remote 2.3 /note=8 /channel=16 /type=hardkey", "Assign Remote 2.3 /keycode=AT"]);
+  // No console keys left: ours is switched off, never deleted, and remotes 1 and 2 are not mentioned.
+  const off = remoteCommands(existing, [], "1");
+  assert.deepEqual(off, ["Assign Remote 2.3 /type=None /keycode=None"]);
+  for (const text of [...off, ...remoteCommands([], [[0, "ENTER"]], "16")]) assert.ok(!text.includes('"'));
 });

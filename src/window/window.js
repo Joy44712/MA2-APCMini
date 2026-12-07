@@ -42,6 +42,9 @@ function show(s) {
   $("pass").placeholder = s.login.hasPassword ? "已儲存，留空表示不更改" : "";
   $("autostart").checked = s.autoStart;
   $("cfg").replaceChildren(...s.profileNames.map((name) => { const o = new Option(name, name, false, name === s.activeProfile); o.title = name; return o; }));
+  // The saved port stays listed while it is missing (loopMIDI not started yet), so the choice is not lost.
+  const ports = s.keyPort && !s.keyPorts.includes(s.keyPort) ? [...s.keyPorts, s.keyPort] : s.keyPorts;
+  $("port").replaceChildren(new Option("自動", "", false, !s.keyPort), ...ports.map((name) => { const o = new Option(s.keyPorts.includes(name) ? name : `${name}（找不到）`, name, false, name === s.keyPort); o.title = name; return o; }));
   $("bind").setAttribute("aria-checked", s.pageBinding); bindText(s.pageBinding);
   render(s.status);
 }
@@ -52,6 +55,7 @@ $("eye").onclick = () => { const p = $("pass"), on = p.type === "password"; p.ty
 $("login").onsubmit = async (e) => { e.preventDefault(); showLogin(await api.saveLogin({ host: $("ip").value, username: $("user").value, password: $("pass").value })); };
 $("retry-now").onclick = () => api.retryNow();
 $("cfg").onchange = async (e) => show(await api.setProfile(e.target.value));
+$("port").onchange = async (e) => show(await api.setKeyPort(e.target.value));
 $("bind").onclick = async () => show(await api.setPageBinding($("bind").getAttribute("aria-checked") !== "true"));
 $("autostart").onchange = async (e) => show(await api.setAutoStart(e.target.checked));
 $("open-web").onclick = () => api.openWeb();

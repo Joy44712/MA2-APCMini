@@ -9,7 +9,9 @@ import {
 import { OFF, hexToRgb, scale, appearanceRgb } from "./color.js";
 import { createPickup, retarget, move } from "./pickup.js";
 import { WAVE_MS, chaseRgb, waveRgb } from "./anim.js";
-import { FEEDBACK_COMMANDS, parseFeedback } from "./feedback.js";
+import { FEEDBACK_COMMANDS, parseFeedback, parseRemotes } from "./feedback.js";
+import { REMOTE_NAME, remoteCommands } from "./hardkeys.js";
+import { createKeyOut, KEY_CHANNEL } from "./keyout.js";
 
 const POLL_MS = 100;
 const FEEDBACK_MS = 1000; // how often the Grand Master level and onPC's pages are read back
@@ -21,15 +23,17 @@ const MASTER = 8; // index of the ninth fader
 const PAGE_KEYWORD = { button: "ButtonPage", fader: "FaderPage" };
 // Both kinds of page key share one colour, picked because Executor appearances rarely use it.
 const PAGE_RGB = [140, 0, 255];
+const REMOTE_LIST_MS = 300; // from asking grandMA2 to list its remotes to fetching what it printed
 const KEY_RGB = { buttonPage: PAGE_RGB, faderPage: PAGE_RGB, segment: [255, 255, 255] };
 
 /**
- * login: { host, username, password }. config: { pageBinding, dimLevel, functionRow, sideKeys }.
+ * login: { host, username, password }. config: { pageBinding, keyPort, dimLevel, functionRow, sideKeys }.
+ * keyPort: name of the MIDI port console keys go out on, "" for the first virtual one.
  * session / onSession: the grandMA2 session id to pick up again, and where to keep it (see ma.js).
  * onStatus is called with { ma: "connecting" | "connected" | "error", maMessage, maProblem, attempt, apc }
  * on every change. maProblem is "refused", "unreachable" or "other"; attempt counts failed tries in a row.
  */
-export function createCore({ login, config, onStatus, session = 0, onSession = () => {} }) {
+export function createCore({ login, config, onStatus, session = 0, onSession = () => {}, onLog = () => {} }) {
   const pages = { button: 0, fader: 0 }; // APC 頁碼, zero-based
   let segment = "left";
   let shift = false;
@@ -100,7 +104,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
 
   function functionRgb(fn, note) {
     if (!fn || (fn.type === "command" && !fn.command)) return OFF;
-    const rgb = fn.type === "command" ? hexToRgb(fn.color) : KEY_RGB[fn.type];
+    const rgb = fn.color ? hexToRgb(fn.color) : KEY_RGB[fn.type];
     return isActive(fn) || held.has(note) ? rgb : scale(rgb, KEY_DIM);
   }
 
@@ -173,7 +177,50 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
     ma.request({ requestType: "commandHistory", cntCols: 120, cntRows: 60, offCol: 0, offRow: 0, maxRequests: 1 });
   }
 
+  // ---- 控台實體鍵 ----
+  // A key set to a console key sends its own note on a virtual MIDI port (keyout.js), and a
+  // MIDI remote in grandMA2 maps that note to the console key. This part keeps those
+  // remotes in step with the 配置.
+
+  /** [[note, keycode], …] for every key of the 配置 that is a console key. */
+  function wantedRemotes() {
+    const at = (fn, note) => (fn?.type === "hardkey" ? [[note, fn.key]] : []);
+    return [
+      ...config.functionRow.flatMap((fn, i) => at(fn, padNote(EXEC_ROWS + Math.floor(i / COLUMNS), i % COLUMNS))),
+      ...config.sideKeys.flatMap((fn, i) => at(fn, NOTE_SIDE + i)),
+    ];
+  }
+
+  let remotesListed = false; // a listing was asked for and its answer is still to come
+  let remotesSynced = null; // wantedRemotes() as last written to grandMA2, as text
+  function syncRemotes() {
+    if (!ma.connected) return;
+    remotesListed = true;
+    ma.command(FEEDBACK_COMMANDS.midiRemotes);
+    setTimeout(() => ma.request({ requestType: "commandHistory", cntCols: 120, cntRows: 120, offCol: 0, offRow: 0, maxRequests: 1 }), REMOTE_LIST_MS);
+  }
+
+  /** `existing`: grandMA2's MIDI remotes. Rewrites ours to match the 配置 and leaves the rest untouched. */
+  function writeRemotes(existing) {
+    const wanted = wantedRemotes();
+    const commands = remoteCommands(existing, wanted, KEY_CHANNEL);
+    commands.forEach((text) => ma.command(text));
+    if (commands.length) onLog("已更新 grandMA2 的 MIDI Remote（控台實體鍵）");
+    // Someone else's remote on the same note and channel would fire along with ours.
+    const notes = new Set(wanted.map(([note]) => note));
+    const clash = existing.filter((r) => r.name !== REMOTE_NAME && r.type !== "None" && (r.channel === KEY_CHANNEL || r.channel === "All") && notes.has(r.note));
+    if (clash.length) onLog(`注意：grandMA2 裡第 ${clash.map((r) => r.id).join("、")} 筆 MIDI Remote 也會被控台實體鍵觸發`);
+  }
+
   function onHistory(obj) {
+    if (remotesListed) {
+      const remotes = parseRemotes(obj.data ?? []);
+      if (remotes) {
+        remotesListed = false;
+        remotesSynced = JSON.stringify(wantedRemotes());
+        writeRemotes(remotes);
+      }
+    }
     const seen = parseFeedback(obj.data ?? []);
     const now = Date.now();
     if (seen.grandMaster !== null && now - masterSentAt > SETTLE_MS && seen.grandMaster !== masterLevel) {
@@ -206,6 +253,10 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
     else if (fn.type === "faderPage") setPage("fader", fn.page - 1);
     else if (fn.type === "segment") { segment = fn.segment; syncPickups(); }
     else if (fn.type === "command" && fn.command) ma.command(fn.command);
+    else if (fn.type === "hardkey") {
+      keyOut.send(note, true);
+      held.set(note, () => keyOut.send(note, false));
+    }
   }
 
   function onNote(note, down) {
@@ -276,7 +327,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
       password: login.password,
       session,
       onSession: (id) => { session = id; onSession(id); },
-      onConnect: () => { setStatus({ ...trying, ma: "connected" }); waveStart = Date.now(); requestPlaybacks(); requestFeedback(); },
+      onConnect: () => { setStatus({ ...trying, ma: "connected" }); waveStart = Date.now(); requestPlaybacks(); requestFeedback(); syncRemotes(); },
       onDisconnect: () => { setStatus(trying); waitingSince = Date.now(); },
       onPlaybacks,
       onHistory,
@@ -285,6 +336,9 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
     });
   }
   connectMa(login);
+
+  const keyOut = createKeyOut({ onLog });
+  keyOut.use(config.keyPort ?? "");
 
   const apc = createApc({
     onNote,
@@ -344,9 +398,14 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
       };
     },
 
-    /** Replace the 配置 and 頁碼綁定 in use; takes effect at once. */
+    /** MIDI ports a console key could be sent on (see keyout.js). */
+    keyPorts: () => keyOut.ports(),
+
+    /** Replace the 配置, 頁碼綁定 and console key port in use; takes effect at once. */
     setConfig(next) {
       config = next;
+      keyOut.use(config.keyPort ?? "");
+      if (JSON.stringify(wantedRemotes()) !== remotesSynced) syncRemotes();
       render();
     },
 
@@ -368,6 +427,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
         apc.setKey(NOTE_SIDE + i, 0);
       }
       apc.close();
+      keyOut.close();
       ma.close();
     },
   };

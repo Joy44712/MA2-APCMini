@@ -12,6 +12,7 @@ const FILES = {
   "/": ["web/index.html", "text/html; charset=utf-8"],
   "/web.js": ["web/web.js", "text/javascript; charset=utf-8"],
   "/ma2apc.css": ["ui/ma2apc.css", CSS],
+  "/icon.svg": ["ui/icon.svg", "image/svg+xml"],
   "/fonts/fonts.css": ["ui/fonts/fonts.css", CSS],
   "/fonts/inter-latin-400-normal.woff2": ["ui/fonts/inter-latin-400-normal.woff2", FONT],
   "/fonts/inter-latin-500-normal.woff2": ["ui/fonts/inter-latin-500-normal.woff2", FONT],

@@ -3,7 +3,7 @@
 // "List SpecialMaster 2.1" and "ListVar *PAGE" and then fetch what they printed.
 // Each remote session has its own feedback, so this never shows on the console.
 
-export const FEEDBACK_COMMANDS = { grandMaster: "List SpecialMaster 2.1", pages: "ListVar *PAGE" };
+export const FEEDBACK_COMMANDS = { grandMaster: "List SpecialMaster 2.1", pages: "ListVar *PAGE", midiRemotes: "List Remote 2.*" };
 
 const PATTERNS = {
   // "SpecialMaster 2.1 Grand  100.00%"
@@ -27,6 +27,28 @@ export function parseFeedback(rows) {
       const match = pattern.exec(text);
       if (match) found[key] = convert(match[1]);
     }
+  }
+  return found;
+}
+
+const plain = (row) => String(row?.[0] ?? "").replace(/#\[\d+m/g, "").trimEnd();
+
+/**
+ * The MIDI remotes printed by the newest "List Remote 2.*" in `rows` (same shape as
+ * for parseFeedback), or null when the feedback holds no such listing.
+ * Each: { id, name, note, channel ("All" or a number as text), type, keycode }.
+ */
+export function parseRemotes(rows) {
+  const lines = rows.map(plain);
+  const at = lines.findIndex((text) => /^Executing : List Remote 2\.\*/.test(text));
+  if (at < 0) return null;
+  const found = [];
+  for (let i = at - 1; i >= 0 && !lines[i].startsWith("Executing"); i--) {
+    // "RemoteMidi 11 MIDI Input  100   1        Hardkey  Current Page on Master  1         Button 1  AT       "
+    const match = /^RemoteMidi\s+(\d+)\s+(.*?)\s+(\d+)\s+(All|\d+)\s+(None|Exec|CMD|Hardkey)\s+(.*)$/.exec(lines[i]);
+    if (!match) continue;
+    const [, id, name, note, channel, type, rest] = match;
+    found.push({ id: Number(id), name, note: Number(note), channel, type, keycode: rest.split(/\s{2,}/)[3] ?? "None" });
   }
   return found;
 }

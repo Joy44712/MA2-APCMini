@@ -81,7 +81,9 @@ export function createMa({
     socket.onmessage = (e) => {
       if (typeof e.data !== "string") return;
       lastHeard = Date.now();
-      const obj = JSON.parse(e.data);
+      let obj;
+      // grandMA2 does not escape quotes in command feedback, so a line with a " in it is not valid JSON.
+      try { obj = JSON.parse(e.data); } catch { return; }
       if (obj.status === "server ready") {
         presented = session;
         return raw({ session });

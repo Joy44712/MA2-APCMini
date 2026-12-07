@@ -3,13 +3,11 @@
   "version": "1.0.0",
   "description": "用 Akai APC Mini MK2 操作 grandMA2 onPC 的 Executor，並以燈號顯示狀態的 Windows 桌面程式。",
   "main": "src/app.js",
-  "directories": {
-    "doc": "docs"
-  },
   "scripts": {
     "start": "electron .",
     "test": "node --test scripts/selftest.mjs scripts/reconnect-test.mjs scripts/profiles-test.mjs",
-    "headless": "node src/main.js"
+    "headless": "node src/main.js",
+    "dist": "electron-builder --win"
   },
   "repository": {
     "type": "git",
@@ -28,6 +26,24 @@
     "@julusian/midi": "^3.9.0"
   },
   "devDependencies": {
-    "electron": "^45.6.1"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.ma2apcmini.app",
+    "productName": "MA2 APC",
+    "files": [
+      "src/**",
+      "config.json",
+      "package.json"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
   }
 }
