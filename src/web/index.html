@@ -248,6 +248,12 @@ dialog.dialog form{display:flex;flex-direction:column;gap:var(--space-4);margin:
   <div class="dialog-actions"><button class="btn" data-close>關閉</button><button class="btn btn-primary" data-act="import">重新選擇檔案</button></div>
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
+<ul class="menu" id="key-menu" role="menu" hidden style="position:fixed;z-index:60;min-width:160px">
+  <li><button class="menu-item" role="menuitem" data-kact="copy">複製按鍵</button></li>
+  <li><button class="menu-item" role="menuitem" data-kact="paste">貼上按鍵</button></li>
+  <li class="menu-sep" aria-hidden="true"></li>
+  <li><button class="menu-item is-danger" role="menuitem" data-kact="clear">移除這顆的設定</button></li>
+</ul>
 <script src="web.js"></script>
 </body>
 </html>

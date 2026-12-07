@@ -2,6 +2,8 @@
 // by the app. The markup it fills is index.html. Settings live in the app: every change
 // is sent as an action (/api/act) and the app answers with the settings as they now are.
 const XC = [["#FF3B30", "紅"], ["#FF9500", "橙"], ["#FFD60A", "黃"], ["#34C759", "綠"], ["#32D2F5", "青"], ["#2F6BFF", "藍"], ["#BF5AF2", "紫"], ["#F2F2EE", "白"]];
+// Ready-made 自訂指令鍵: [name on the Pad, grandMA2 command]. Picking one fills both fields.
+const PRESETS = [["Go+", "Go+"], ["Go-", "Go-"], ["Clear", "Clear"], ["Oops", "Oops"], ["Full", "At 100"], ["At", "At"], ["Please", "Please"]];
 const KEY_HEX = { buttonPage: "#8C00FF", faderPage: "#8C00FF", segment: "#F2F2EE" };
 const AREA = { fn: "functionRow", side: "sideKeys" };
 const PAGE_MAX = 10000;
@@ -168,7 +170,8 @@ function renderAssign() {
   if (type === "page") fields = `<div class="field"><span class="label" id="pg-t-l">哪一種頁</span><div class="seg" role="group" aria-labelledby="pg-t-l"><button data-f="type" data-v="buttonPage" aria-pressed="${a.type === "buttonPage"}">按鍵頁</button><button data-f="type" data-v="faderPage" aria-pressed="${a.type === "faderPage"}">推桿頁</button></div></div>
     <div class="field"><label class="label" for="pg-n">第幾頁</label><input id="pg-n" class="input num" type="number" inputmode="numeric" min="1" max="${PAGE_MAX}" value="${a.page}" aria-describedby="pg-err" style="width:140px"><div class="error-text" id="pg-err" hidden></div></div>`;
   if (type === "segment") fields = `<div class="field"><span class="label" id="sg-l">切到</span><div class="seg" role="group" aria-labelledby="sg-l"><button data-f="segment" data-v="left" aria-pressed="${a.segment === "left"}">左段（1–8 欄）</button><button data-f="segment" data-v="right" aria-pressed="${a.segment === "right"}">右段（9–15 欄）</button></div></div>`;
-  if (type === "cmd") fields = `<div class="col"><div class="field"><label class="label" for="c-name">名稱（顯示在 Pad 上）</label><input id="c-name" class="input" maxlength="40" value="${esc(a.name)}" autocomplete="off"></div></div>
+  if (type === "cmd") fields = `<div class="col"><div class="field"><span class="label" id="ps-l">常用指令</span><div role="group" aria-labelledby="ps-l" style="display:flex;flex-wrap:wrap;gap:var(--space-2)">${PRESETS.map((p, i) => `<button class="btn btn-sm${a.name === p[0] && a.command === p[1] ? " is-active" : ""}" data-preset="${i}" aria-pressed="${a.name === p[0] && a.command === p[1]}">${p[0]}</button>`).join("")}</div><span class="hint">點一個就會填好名稱和指令，之後還可以再改。</span></div></div>
+    <div class="col"><div class="field"><label class="label" for="c-name">名稱（顯示在 Pad 上）</label><input id="c-name" class="input" maxlength="40" value="${esc(a.name)}" autocomplete="off"></div></div>
     <div class="col"><div class="field"><label class="label" for="c-cmd">grandMA2 指令</label><textarea id="c-cmd" class="textarea code" rows="2" maxlength="500" spellcheck="false" style="max-height:140px">${esc(a.command)}</textarea><span class="hint">照 grandMA2 指令列的寫法輸入。</span></div>
     ${isSide ? `<p class="hint" style="margin:0">側鍵是單色綠燈，沒有顏色可選。</p>` : `<div class="field"><span class="label" id="col-l">Pad 顏色</span><div class="colors" role="group" aria-labelledby="col-l">${XC.map((c) => `<button data-f="color" data-v="${c[0]}" aria-label="${c[1]}" aria-pressed="${a.color === c[0]}" style="background:${c[0]}"></button>`).join("")}</div><div class="preview-pair"><span><i style="background:${a.color}${dimHex()}"></i>平常</span><span><i style="background:${a.color}"></i>按下時</span></div></div>`}</div>`;
   put("assign", `<div class="assign"><div class="assign-head"><span class="pv" aria-hidden="true" style="${pv}">${isSide ? `<span class="led ${d && d.lit ? "is-on" : ""}"></span>` : esc(d ? d.val : "＋")}</span><div class="tt"><span class="hint">${pos}</span><b>${esc(d ? d.val : "未指定")}</b></div><button class="btn btn-icon sheet-close" id="sheet-close" aria-label="關閉" style="border-color:transparent;width:44px;height:44px"><svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button></div>
@@ -206,7 +209,41 @@ function setA(a, typing) {
   if (!typing) renderAssign();
 }
 
+// Right-click menu on a 功能列 or 側鍵 key: copy, paste, remove.
+let menuKey = null, copied; // copied: undefined until something is copied
+function keyMenu(action) {
+  const { zone, i } = menuKey, area = AREA[zone], now = state.profile[area][i];
+  if (action === "copy") { copied = structuredClone(now); toast("已複製這顆按鍵"); return; }
+  flush();
+  change("key", { action: "setKey", name: state.activeProfile, area, index: i, key: action === "paste" ? structuredClone(copied) : null }, true);
+  renderKeys(); renderAssign();
+  toast(action === "paste" ? "已貼上" : "已移除這顆的設定");
+}
+// The same three from the keyboard, on the key that has focus or else the selected one. Typing in a field is left alone.
+document.addEventListener("keydown", (e) => {
+  const action = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? { c: "copy", v: "paste" }[e.key.toLowerCase()] : e.key === "Delete" ? "clear" : null;
+  const at = document.activeElement;
+  if (!action || !state || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) || document.querySelector("dialog[open]")) return;
+  if (action === "copy" && String(getSelection())) return; // copying text off the page
+  const target = at.dataset.z ? { zone: at.dataset.z, i: +at.dataset.i } : sel;
+  if (!target) return;
+  const has = Boolean(state.profile[AREA[target.zone]][target.i]);
+  if (action === "paste" ? !copied : !has) return;
+  e.preventDefault(); menuKey = target; keyMenu(action);
+});
+document.addEventListener("contextmenu", (e) => {
+  const k = e.target.closest("[data-z]"); if (!k || !state) return;
+  e.preventDefault(); closeMenus();
+  menuKey = { zone: k.dataset.z, i: +k.dataset.i };
+  const m = $("key-menu"), has = Boolean(state.profile[AREA[menuKey.zone]][menuKey.i]);
+  m.querySelector("[data-kact=copy]").disabled = !has; m.querySelector("[data-kact=clear]").disabled = !has; m.querySelector("[data-kact=paste]").disabled = !copied;
+  m.hidden = false;
+  m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + "px"; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + "px";
+  m.querySelector(".menu-item:not(:disabled)")?.focus();
+});
+
 document.addEventListener("click", (e) => {
+  const ka = e.target.closest("[data-kact]"); if (ka) { closeMenus(); keyMenu(ka.dataset.kact); return; }
   const k = e.target.closest("[data-z]"); if (k) { const z = k.dataset.z, i = +k.dataset.i; (sel && sel.zone === z && sel.i === i) ? deselect() : select(z, i); return; }
   const ex = e.target.closest(".exec[data-tip]"); if (ex && isPhone()) { toast(ex.dataset.tip); return; }
   const ty = e.target.closest("[data-type]"); if (ty && sel) {
@@ -214,6 +251,7 @@ document.addEventListener("click", (e) => {
     setA(t === "page" ? { type: "buttonPage", page: 1 } : t === "segment" ? { type: "segment", segment: "left" } : t === "cmd" ? { type: "command", name: "", command: "", color: "#34C759" } : null);
     const n = $("c-name"); if (n) n.focus(); return;
   }
+  const ps = e.target.closest("[data-preset]"); if (ps && sel) { const [name, command] = PRESETS[ps.dataset.preset]; setA({ ...key(), name, command }); $("assign").querySelector(`[data-preset="${ps.dataset.preset}"]`)?.focus(); return; }
   const f = e.target.closest("[data-f]"); if (f && sel) { setA({ ...key(), [f.dataset.f]: f.dataset.v }); const again = $("assign").querySelector(`[data-f="${f.dataset.f}"][data-v="${f.dataset.v}"]`); if (again) again.focus(); return; }
   const act = e.target.closest("[data-act]"); if (act) { closeMenus(); doAct(act.dataset.act); return; }
   if (e.target.closest("[data-close]")) { e.target.closest("dialog").close(); return; }
@@ -232,7 +270,7 @@ $("dim").addEventListener("input", (e) => { change("dim", { action: "setDimLevel
 
 // ---- menus ----
 
-function closeMenus() { for (const [b, m] of [["cfg-btn", "cfg-menu"], ["mng-btn", "mng-menu"]]) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); } }
+function closeMenus() { $("key-menu").hidden = true; for (const [b, m] of [["cfg-btn", "cfg-menu"], ["mng-btn", "mng-menu"]]) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); } }
 let active = -1, filtered = [];
 function renderCfgList() {
   const q = $("cfg-search").value.trim().toLowerCase(), names = state.profileNames, now = state.activeProfile;
@@ -254,7 +292,7 @@ $("cfg-menu").addEventListener("keydown", (e) => {
 });
 $("mng-btn").onclick = () => { const open = $("mng-menu").hidden; closeMenus(); if (open) { $("mng-menu").hidden = false; $("mng-btn").setAttribute("aria-expanded", "true"); $("mng-menu").querySelector(".menu-item:not(:disabled)").focus(); } };
 $("mng-menu").addEventListener("keydown", (e) => { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; e.preventDefault(); const it = [...$("mng-menu").querySelectorAll(".menu-item:not(:disabled)")].filter((x) => x.offsetParent); const i = it.indexOf(document.activeElement); it[(i + (e.key === "ArrowDown" ? 1 : -1) + it.length) % it.length].focus(); });
-document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (!$("cfg-menu").hidden || !$("mng-menu").hidden) { const b = !$("cfg-menu").hidden ? "cfg-btn" : "mng-btn"; closeMenus(); $(b).focus(); } else if (sel && !document.querySelector("dialog[open]")) deselect(); });
+document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (!$("key-menu").hidden) { closeMenus(); return; } if (!$("cfg-menu").hidden || !$("mng-menu").hidden) { const b = !$("cfg-menu").hidden ? "cfg-btn" : "mng-btn"; closeMenus(); $(b).focus(); } else if (sel && !document.querySelector("dialog[open]")) deselect(); });
 
 // ---- 配置 actions ----
 

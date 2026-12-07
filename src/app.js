@@ -21,7 +21,9 @@ const FIRST_PROFILE = "預設";
 // only if some other program already has this one.
 const WEB_PORT = 24802;
 const STATUS_TEXT = { connecting: "連線中", connected: "已連線", error: "連不上" };
-const WINDOW_WIDTH = 380;
+const WINDOW_WIDTH = 380; // the design's width, before WINDOW_ZOOM
+const WINDOW_ZOOM = 0.85;
+const WINDOW_GAP = 12; // between the window and the screen edges
 // Tray icon colours, from the design tokens in src/ui/ma2apc.css.
 const ICON_RGB = { accent: [242, 169, 59], muted: [166, 156, 141], ok: [108, 203, 139], busy: [234, 210, 92], err: [242, 118, 107] };
 
@@ -148,21 +150,27 @@ function retryNow() {
   core.setLogin(settings.login);
 }
 
+/** Where the window sits: bottom right of the work area, just above the tray. `height` is the page's own height. */
+function windowBounds(height) {
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.round(WINDOW_WIDTH * WINDOW_ZOOM);
+  const tall = Math.min(Math.ceil(height * WINDOW_ZOOM), area.height - WINDOW_GAP * 2);
+  return { x: area.x + area.width - width - WINDOW_GAP, y: area.y + area.height - tall - WINDOW_GAP, width, height: tall };
+}
+
 function showWindow() {
   if (win) {
     win.show();
     return win.focus();
   }
   win = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: 700, // until the page reports its own height ("fit")
-    useContentSize: true,
+    ...windowBounds(700), // until the page reports its own height ("fit")
     frame: false, // the page draws its own title bar
     resizable: false,
     maximizable: false,
     backgroundColor: "#1A1917",
     title: "MA2 APC",
-    webPreferences: { preload: path.join(here, "window", "preload.cjs") },
+    webPreferences: { preload: path.join(here, "window", "preload.cjs"), zoomFactor: WINDOW_ZOOM },
   });
   win.loadFile(path.join(here, "window", "index.html"));
   // Closing only hides: the app keeps running in the tray.
@@ -306,7 +314,7 @@ async function start() {
   // The window is as tall as its content, which changes with the connection state.
   ipcMain.on("fit", (_e, height) => {
     if (!win || !Number.isFinite(height)) return;
-    win.setContentSize(WINDOW_WIDTH, Math.min(Math.ceil(height), screen.getPrimaryDisplay().workAreaSize.height));
+    win.setBounds(windowBounds(height));
   });
   web = await startWeb({
     port: WEB_PORT,
