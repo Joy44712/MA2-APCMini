@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld("app", {
   setProfile: (name) => ipcRenderer.invoke("set-profile", name),
   setAutoStart: (on) => ipcRenderer.invoke("set-auto-start", on),
   openWeb: () => ipcRenderer.invoke("open-web"),
+  retryNow: () => ipcRenderer.invoke("retry"),
+  minimize: () => ipcRenderer.send("minimize"),
+  hideToTray: () => ipcRenderer.send("hide"),
+  fit: (height) => ipcRenderer.send("fit", height),
   onState: (listener) => ipcRenderer.on("state", (_e, state) => listener(state)),
   onStatus: (listener) => ipcRenderer.on("status", (_e, status) => listener(status)),
 });

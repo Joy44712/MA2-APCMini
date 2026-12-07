@@ -1,41 +1,103 @@
-<!doctype html>
-<!-- Stand-in layout so the settings work today. The look comes from the Claude
-     Design hand-off (docs/design-brief.md); its DOM and CSS replace this file. -->
+<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
-  <title>MA2 APC 外掛</title>
-  <link rel="stylesheet" href="window.css">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>MA2 APC</title>
+<link rel="stylesheet" href="../ui/fonts/fonts.css">
+<link rel="stylesheet" href="../ui/ma2apc.css">
+<style>
+/* Electron settings window, from the design hand-off (window.html). Frameless, 380 wide;
+   the height follows the content. Closing hides the window; the app keeps running in the tray. */
+:root{color-scheme:dark}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+body{background:var(--panel);user-select:none}
+.win{width:380px;max-width:100%;background:var(--panel)}
+#notice{align-items:flex-start}
+#notice span:last-child{min-width:0;word-break:break-all}
+.titlebar{height:44px;display:flex;align-items:center;gap:10px;padding:0 6px 0 16px;-webkit-app-region:drag}
+.titlebar b{flex:1;font-size:14px;font-weight:600}
+.titlebar button{-webkit-app-region:no-drag;width:40px;height:32px;border:0;border-radius:6px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.titlebar button:hover{background:var(--raised);color:var(--text)}
+.titlebar button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
+.titlebar .x:hover{background:var(--err);color:var(--on-err)}
+.body{padding:4px 16px 20px;display:flex;flex-direction:column;gap:20px}
+.path{padding:18px 16px 16px;border-radius:var(--radius-card);background:var(--raised);display:flex;flex-direction:column;gap:14px}
+.path-row{display:flex;align-items:center;gap:8px}
+.node{display:flex;flex-direction:column;gap:3px;flex-shrink:0}
+.node.r{align-items:flex-end}
+.node b{font-size:14px;font-weight:600}
+.node span{display:flex;align-items:center;gap:6px;font-size:12px}
+.seg-line{flex:1;min-width:16px;height:2px;border-radius:1px}
+.seg-line.dash{height:0;border-top:2px dashed;background:none!important}
+.hub{width:30px;height:30px;flex-shrink:0;border-radius:50%;border:2px solid var(--line-strong);background:var(--panel);display:flex;align-items:center;justify-content:center}
+.ic-ok{width:9px;height:5px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin:0 1px 3px}
+.ic-err{width:12px;height:12px;border-radius:50%;background:currentColor;position:relative;flex-shrink:0}
+.ic-err::after{content:"!";position:absolute;inset:0;color:var(--bg);font-size:9px;font-weight:700;text-align:center;line-height:12px}
+.ic-off{width:9px;height:2px;background:currentColor}
+.msg{margin:0;font-size:13px;line-height:1.6}
+.grp-head{display:flex;align-items:center;justify-content:space-between;padding:0 4px;margin-bottom:8px}
+.grp-head b{font-size:13px;font-weight:600}
+.group.is-error{box-shadow:inset 0 0 0 1px var(--err)}
+.row label.k{width:72px;flex-shrink:0;font-size:14px;color:var(--muted)}
+.row input.v{flex:1;min-width:0;height:44px;border:0;background:transparent;color:var(--text);font-size:15px;outline:none;user-select:text}
+.row:focus-within{box-shadow:inset 3px 0 0 var(--accent)}
+.eye{width:36px;height:36px;border:0;border-radius:6px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.eye:hover{color:var(--text);background:var(--line)}
+.eye:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
+.foot{margin:0;font-size:12px;line-height:1.6;color:var(--muted);text-align:center}
+</style>
 </head>
 <body>
-  <p id="notice" hidden></p>
+<main class="win" aria-label="MA2 APC 設定">
+  <div class="titlebar">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1.5" fill="#F2A93B"/><rect x="9" y="1" width="6" height="6" rx="1.5" fill="#F2A93B" fill-opacity=".35"/><rect x="1" y="9" width="6" height="6" rx="1.5" fill="#F2A93B" fill-opacity=".35"/><rect x="9" y="9" width="6" height="6" rx="1.5" fill="none" stroke="#A69C8D" stroke-width="1.2"/></svg>
+    <b>MA2 APC</b>
+    <button id="btn-min" aria-label="最小化"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    <button id="btn-close" class="x" aria-label="關閉（縮到系統匣）"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4"/></svg></button>
+  </div>
 
-  <section>
-    <h2>連線狀態</h2>
-    <p>grandMA2：<span id="ma-status"></span></p>
-    <p id="ma-message" class="note" hidden></p>
-    <p>APC：<span id="apc-status"></span></p>
-  </section>
+  <div class="body">
+    <div class="banner is-warn" id="notice" role="alert" hidden><span class="banner-icon"><span class="ic-err"></span></span><span id="notice-t"></span></div>
+    <section class="path" aria-label="連線狀態" aria-live="polite">
+      <div class="path-row">
+        <div class="node"><b>grandMA2</b><span id="ma-st"></span></div>
+        <span class="seg-line" id="seg1" aria-hidden="true"></span>
+        <span class="hub" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1.5" fill="#F2A93B"/><rect x="9" y="1" width="6" height="6" rx="1.5" fill="#F2A93B" fill-opacity=".35"/><rect x="1" y="9" width="6" height="6" rx="1.5" fill="#F2A93B" fill-opacity=".35"/><rect x="9" y="9" width="6" height="6" rx="1.5" fill="none" stroke="#A69C8D" stroke-width="1.2"/></svg></span>
+        <span class="seg-line" id="seg2" aria-hidden="true"></span>
+        <div class="node r"><b>APC mini mk2</b><span id="apc-st"></span></div>
+      </div>
+      <p class="msg" id="msg"></p>
+      <div id="retry-row" style="display:flex;align-items:center;gap:12px" hidden><button class="btn btn-sm" id="retry-now">立即重試</button><span class="hint" id="retry-in"></span></div>
+    </section>
 
-  <form id="login">
-    <h2>grandMA2 登入</h2>
-    <label>連線位址 <input id="host" required></label>
-    <label>帳號 <input id="username" required></label>
-    <label>密碼 <input id="password" type="password"></label>
-    <button type="submit">儲存並重新連線</button>
-  </form>
+    <form id="login" novalidate>
+      <div class="grp-head"><b id="login-t">grandMA2 登入</b><button type="submit" class="btn btn-text btn-sm" id="reconnect">重新連線</button></div>
+      <div class="group" id="login-grp" role="group" aria-labelledby="login-t">
+        <div class="row"><label class="k" for="ip">位址</label><input class="v num" id="ip" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="hint" id="ip-hint">本機</span></div>
+        <div class="row"><label class="k" for="user">帳號</label><input class="v" id="user" autocomplete="username" spellcheck="false"></div>
+        <div class="row" style="padding-right:6px"><label class="k" for="pass">密碼</label><input class="v" id="pass" type="password" autocomplete="current-password"><button type="button" class="eye" id="eye" aria-label="顯示密碼" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" stroke="currentColor" stroke-width="1.3" fill="none"/><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.3" fill="none"/></svg></button></div>
+      </div>
+      <div class="error-text" id="login-err" style="padding:8px 4px 0" hidden><span class="ic-err" style="margin-top:3px"></span><span id="login-err-t"></span></div>
+    </form>
 
-  <section>
-    <h2>設定</h2>
-    <label class="check"><input id="page-binding" type="checkbox"> 頁碼綁定</label>
-    <p class="note">打開後 APC 與 onPC 的頁碼保持一致，任一邊換頁，另一邊跟著換。onPC 那邊要和這裡用同一個使用者登入才會連動。</p>
-    <label>配置 <select id="profile"></select></label>
-    <button id="open-web" type="button">開啟自訂網頁</button>
-    <p class="note">在瀏覽器指定功能列與側鍵的用途、管理配置。<span id="web-url"></span></p>
-    <label class="check"><input id="auto-start" type="checkbox"> 開機時自動啟動</label>
-  </section>
+    <div class="group">
+      <div class="row" style="min-height:50px;padding-right:10px"><label for="cfg" style="font-size:15px;flex-shrink:0">配置</label><div class="select-wrap" style="flex:1;min-width:0;justify-content:flex-end"><select class="select" id="cfg" style="width:auto;max-width:100%;height:36px"></select><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></div></div>
+      <div class="row" style="align-items:flex-start;padding-top:13px;padding-bottom:13px">
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px"><span id="bind-l" style="font-size:15px">頁碼綁定</span><span class="hint" id="bind-d"></span></div>
+        <button class="switch" role="switch" id="bind" aria-checked="false" aria-labelledby="bind-l" aria-describedby="bind-d"></button>
+      </div>
+      <label class="row" style="font-size:15px;cursor:pointer"><span style="flex:1">開機時自動啟動</span><input type="checkbox" class="check" id="autostart"></label>
+    </div>
 
-  <script src="window.js"></script>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <button class="btn btn-primary btn-lg" id="open-web">在瀏覽器開啟自訂網頁<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5.5 2.5h6v6M11.5 2.5L5 9M9 11.5H2.5V5" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>
+      <p class="foot">關閉這個視窗後，程式會留在系統匣繼續執行。</p>
+    </div>
+  </div>
+</main>
+
+<script src="window.js"></script>
 </body>
 </html>

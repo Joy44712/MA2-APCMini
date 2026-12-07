@@ -1,9 +1,10 @@
 // The desktop app: a small settings window and a tray icon around the core.
-import { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, safeStorage, shell } from "electron";
+import { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, safeStorage, screen, shell } from "electron";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCore } from "./core.js";
+import { RETRY_MS } from "./ma.js";
 import { loadSettings, saveSettings, loadSession, saveSession } from "./store.js";
 import { startWeb } from "./web.js";
 import { createLog } from "./log.js";
@@ -20,6 +21,9 @@ const FIRST_PROFILE = "預設";
 // only if some other program already has this one.
 const WEB_PORT = 24802;
 const STATUS_TEXT = { connecting: "連線中", connected: "已連線", error: "連不上" };
+const WINDOW_WIDTH = 380;
+// Tray icon colours, from the design tokens in src/ui/ma2apc.css.
+const ICON_RGB = { accent: [242, 169, 59], muted: [166, 156, 141], ok: [108, 203, 139], busy: [234, 210, 92], err: [242, 118, 107] };
 
 let settings; // in memory the password is plain text; on disk it is encrypted
 let settingsFile;
@@ -33,6 +37,8 @@ let win = null;
 let tray = null;
 let quitting = false;
 let notice = null; // a problem to show in the window, e.g. an unreadable settings file
+let apcSeen = false; // the APC has been connected at least once since the start
+let trayState = null;
 
 /** What a first start begins with: the shipped 配置, and the login from stage 1 if it is still there. */
 function firstSettings() {
@@ -70,6 +76,20 @@ async function load() {
 
 const coreConfig = () => ({ pageBinding: settings.pageBinding, ...settings.profiles[settings.activeProfile] });
 
+/**
+ * The connection status in the terms both views are drawn in.
+ * ma: "ok" | "retry" (attempt 0 = still on the first try) | "login". apc: "ok" | "missing" | "lost".
+ */
+const viewStatus = (status = core.status) => ({
+  ma: status.ma === "connected" ? "ok" : status.maProblem === "refused" ? "login" : "retry",
+  apc: status.apc ? "ok" : apcSeen ? "lost" : "missing",
+  attempt: status.attempt,
+  nextRetryMs: RETRY_MS,
+  // The views have their own words for a wrong login and an unreachable grandMA2; other problems are told as they are.
+  detail: status.maProblem === "other" ? status.maMessage : null,
+  host: settings.login.host,
+});
+
 /** Everything the window shows. The password itself never leaves this process. */
 const windowState = () => ({
   login: { host: settings.login.host, username: settings.login.username, hasPassword: settings.login.password !== "" },
@@ -77,8 +97,7 @@ const windowState = () => ({
   autoStart: settings.autoStart,
   activeProfile: settings.activeProfile,
   profileNames: Object.keys(settings.profiles),
-  status: core.status,
-  webUrl: web?.url ?? null,
+  status: viewStatus(),
   notice,
 });
 
@@ -88,7 +107,7 @@ const webState = () => ({
   profileNames: Object.keys(settings.profiles),
   profile: settings.profiles[settings.activeProfile],
   pageBinding: settings.pageBinding,
-  status: core.status,
+  status: viewStatus(),
 });
 
 /** Save, apply to the APC at once, and refresh every open view. */
@@ -112,6 +131,7 @@ const ACTIONS = {
 
 /** A change asked for by the 自訂網頁. Throws with a message for the user when it is not allowed. */
 async function act(action) {
+  if (action?.action === "retry") return retryNow();
   const run = ACTIONS[action?.action];
   if (!run) throw new Error("不認得的操作");
   const result = run(action);
@@ -122,19 +142,26 @@ async function act(action) {
 
 const openWeb = () => web && shell.openExternal(web.url);
 
+/** Try grandMA2 again now instead of waiting for the next automatic attempt. */
+function retryNow() {
+  log("立即重試");
+  core.setLogin(settings.login);
+}
+
 function showWindow() {
   if (win) {
     win.show();
     return win.focus();
   }
   win = new BrowserWindow({
-    width: 380,
-    height: 700,
+    width: WINDOW_WIDTH,
+    height: 700, // until the page reports its own height ("fit")
     useContentSize: true,
+    frame: false, // the page draws its own title bar
     resizable: false,
     maximizable: false,
-    autoHideMenuBar: true,
-    title: "MA2 APC 外掛",
+    backgroundColor: "#1A1917",
+    title: "MA2 APC",
     webPreferences: { preload: path.join(here, "window", "preload.cjs") },
   });
   win.loadFile(path.join(here, "window", "index.html"));
@@ -147,20 +174,58 @@ function showWindow() {
   win.on("closed", () => { win = null; });
 }
 
-function trayIcon() {
-  // A plain 16x16 square in the page-key purple (BGRA); replaced when the design supplies an icon.
-  const pixels = Buffer.alloc(16 * 16 * 4);
-  for (let i = 0; i < pixels.length; i += 4) pixels.set([255, 0, 140, 255], i);
-  return nativeImage.createFromBitmap(pixels, { width: 16, height: 16 });
+/** The app mark with a dot for the connection state. Drawn here: a tray icon cannot be an SVG. */
+function trayIcon(state) {
+  const size = 32;
+  const pixels = Buffer.alloc(size * size * 4);
+  // Premultiplied BGRA.
+  const put = (x, y, [red, green, blue], a = 1) => pixels.set([blue * a, green * a, red * a, 255 * a], (y * size + x) * 4);
+  const square = (x0, y0, rgb, a, outline) => {
+    for (let y = y0; y < y0 + 12; y++) {
+      for (let x = x0; x < x0 + 12; x++) {
+        const edge = x < x0 + 2 || x >= x0 + 10 || y < y0 + 2 || y >= y0 + 10;
+        if (!outline || edge) put(x, y, rgb, a);
+      }
+    }
+  };
+  square(2, 2, ICON_RGB.accent, 1);
+  square(18, 2, ICON_RGB.accent, 0.35);
+  square(2, 18, ICON_RGB.accent, 0.35);
+  square(18, 18, ICON_RGB.muted, 1, true);
+  // The dot sits on the bottom right corner: solid, or a ring while retrying or waiting for the APC.
+  const rgb = { ok: ICON_RGB.ok, err: ICON_RGB.err, busy: ICON_RGB.busy, off: ICON_RGB.muted }[state];
+  const ring = state === "busy" || state === "off";
+  for (let y = 14; y < size; y++) {
+    for (let x = 14; x < size; x++) {
+      const d = Math.hypot(x - 23.5, y - 23.5);
+      if (d > 8.5) continue;
+      if (d <= 7 && !(ring && d < 4)) put(x, y, rgb);
+      else put(x, y, [0, 0, 0], 0);
+    }
+  }
+  return nativeImage.createFromBitmap(pixels, { width: size, height: size, scaleFactor: 2 });
+}
+
+function showTray(status) {
+  const view = viewStatus(status);
+  const [state, text] = view.ma === "login" ? ["err", "grandMA2 登入失敗"]
+    : view.ma === "retry" ? ["busy", view.attempt ? "grandMA2 重試中" : "grandMA2 連線中"]
+    : view.apc === "lost" ? ["err", "APC 已中斷"]
+    : view.apc === "missing" ? ["off", "等待 APC 接上"]
+    : ["ok", "已連線"];
+  tray.setToolTip(`MA2 APC：${text}`);
+  if (state !== trayState) tray.setImage(trayIcon(state));
+  trayState = state;
 }
 
 function onStatus(status) {
   const line = `grandMA2：${status.maMessage ?? STATUS_TEXT[status.ma]}｜APC：${status.apc ? "已連線" : "找不到"}`;
   if (line !== lastStatusLine) log(line);
   lastStatusLine = line;
-  win?.webContents.send("status", status);
+  if (status.apc) apcSeen = true;
+  win?.webContents.send("status", viewStatus(status));
   web?.broadcast();
-  tray?.setToolTip(`MA2 APC 外掛\ngrandMA2：${STATUS_TEXT[status.ma]}\nAPC：${status.apc ? "已連線" : "找不到"}`);
+  if (tray) showTray(status);
 }
 
 function quit() {
@@ -235,6 +300,14 @@ async function start() {
   });
 
   ipcMain.handle("open-web", openWeb);
+  ipcMain.handle("retry", retryNow);
+  ipcMain.on("minimize", () => win?.minimize());
+  ipcMain.on("hide", () => win?.hide());
+  // The window is as tall as its content, which changes with the connection state.
+  ipcMain.on("fit", (_e, height) => {
+    if (!win || !Number.isFinite(height)) return;
+    win.setContentSize(WINDOW_WIDTH, Math.min(Math.ceil(height), screen.getPrimaryDisplay().workAreaSize.height));
+  });
   web = await startWeb({
     port: WEB_PORT,
     getState: webState,
@@ -245,7 +318,7 @@ async function start() {
 
   log(`自訂網頁：${web.url}`);
 
-  tray = new Tray(trayIcon());
+  tray = new Tray(trayIcon("busy"));
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "開啟視窗", click: showWindow },
     { label: "開啟自訂網頁", click: openWeb },

@@ -26,7 +26,8 @@ const KEY_RGB = { buttonPage: PAGE_RGB, faderPage: PAGE_RGB, segment: [255, 255,
 /**
  * login: { host, username, password }. config: { pageBinding, dimLevel, functionRow, sideKeys }.
  * session / onSession: the grandMA2 session id to pick up again, and where to keep it (see ma.js).
- * onStatus is called with { ma: "connecting" | "connected" | "error", maMessage, apc } on every change.
+ * onStatus is called with { ma: "connecting" | "connected" | "error", maMessage, maProblem, attempt, apc }
+ * on every change. maProblem is "refused", "unreachable" or "other"; attempt counts failed tries in a row.
  */
 export function createCore({ login, config, onStatus, session = 0, onSession = () => {} }) {
   const pages = { button: 0, fader: 0 }; // APC 頁碼, zero-based
@@ -44,7 +45,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
   const pickups = Array.from({ length: 9 }, () => ({ ...createPickup(), key: null, target: null, sentAt: 0 }));
 
   const view = () => (shift ? otherSegment(segment) : segment);
-  const status = { ma: "connecting", maMessage: null, apc: false };
+  const status = { ma: "connecting", maMessage: null, maProblem: null, attempt: 0, apc: false };
   const setStatus = (change) => { Object.assign(status, change); onStatus({ ...status }); };
 
   // ---- grandMA2 -> state ----
@@ -267,18 +268,20 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
     buttons.clear();
     faders.clear();
     waitingSince = Date.now();
-    setStatus({ ma: "connecting", maMessage: null });
+    const trying = { ma: "connecting", maMessage: null, maProblem: null, attempt: 0 };
+    setStatus(trying);
     ma = createMa({
       host: login.host || "127.0.0.1",
       username: login.username,
       password: login.password,
       session,
       onSession: (id) => { session = id; onSession(id); },
-      onConnect: () => { setStatus({ ma: "connected", maMessage: null }); waveStart = Date.now(); requestPlaybacks(); requestFeedback(); },
-      onDisconnect: () => { setStatus({ ma: "connecting", maMessage: null }); waitingSince = Date.now(); },
+      onConnect: () => { setStatus({ ...trying, ma: "connected" }); waveStart = Date.now(); requestPlaybacks(); requestFeedback(); },
+      onDisconnect: () => { setStatus(trying); waitingSince = Date.now(); },
       onPlaybacks,
       onHistory,
-      onError: (text) => setStatus({ ma: "error", maMessage: text }),
+      onError: (text, kind) => setStatus({ ma: "error", maMessage: text, maProblem: kind }),
+      onAttempt: (attempt) => setStatus({ attempt }),
     });
   }
   connectMa(login);
@@ -327,6 +330,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
         strips.push(exec === null ? null : {
           ...describe(exec, f),
           value: f?.value ?? 0,
+          physical: pickups[col].physical,
           waiting: Boolean(f?.stored) && !pickups[col].picked,
         });
       }
@@ -336,7 +340,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
         segment: seg,
         pads,
         strips,
-        master: { value: masterLevel, waiting: !pickups[MASTER].picked },
+        master: { value: masterLevel, physical: pickups[MASTER].physical, waiting: !pickups[MASTER].picked },
       };
     },
 

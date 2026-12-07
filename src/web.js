@@ -4,11 +4,19 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "web");
+const root = path.dirname(fileURLToPath(import.meta.url));
+const FONT = "font/woff2";
+const CSS = "text/css; charset=utf-8";
+// ui/ holds the design tokens and fonts shared with the settings window.
 const FILES = {
-  "/": ["index.html", "text/html; charset=utf-8"],
-  "/web.js": ["web.js", "text/javascript; charset=utf-8"],
-  "/web.css": ["web.css", "text/css; charset=utf-8"],
+  "/": ["web/index.html", "text/html; charset=utf-8"],
+  "/web.js": ["web/web.js", "text/javascript; charset=utf-8"],
+  "/ma2apc.css": ["ui/ma2apc.css", CSS],
+  "/fonts/fonts.css": ["ui/fonts/fonts.css", CSS],
+  "/fonts/inter-latin-400-normal.woff2": ["ui/fonts/inter-latin-400-normal.woff2", FONT],
+  "/fonts/inter-latin-500-normal.woff2": ["ui/fonts/inter-latin-500-normal.woff2", FONT],
+  "/fonts/inter-latin-600-normal.woff2": ["ui/fonts/inter-latin-600-normal.woff2", FONT],
+  "/fonts/jetbrains-mono-latin-400-normal.woff2": ["ui/fonts/jetbrains-mono-latin-400-normal.woff2", FONT],
 };
 const LIVE_MS = 200;
 const BODY_MAX = 1_000_000;
@@ -42,7 +50,8 @@ export function startWeb({ port, getState, getLive, act, exportFile }) {
         res.writeHead(200, {
           "Content-Type": type,
           "Cache-Control": "no-store",
-          "Content-Security-Policy": "default-src 'self'",
+          // The design's markup carries inline styles; scripts still have to be our own file.
+          "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'",
         });
         return res.end(await readFile(path.join(root, name)));
       }

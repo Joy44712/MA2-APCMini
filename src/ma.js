@@ -11,7 +11,7 @@
 // session 0, and a new one is asked for.
 import { createHash } from "node:crypto";
 
-const RETRY_MS = 3000;
+export const RETRY_MS = 3000;
 const KEEPALIVE_MS = 1000;
 const SILENCE_MS = 5000; // grandMA2 answers the keepalive every second; longer than this means it is gone
 
@@ -19,7 +19,7 @@ const REFUSED = "grandMA2 拒絕登入：帳號或密碼錯誤，或該使用者
 
 export function createMa({
   host, username, password, session: remembered = 0, onSession = () => {},
-  onConnect, onDisconnect, onPlaybacks, onHistory = () => {}, onError,
+  onConnect, onDisconnect, onPlaybacks, onHistory = () => {}, onError, onAttempt = () => {},
 }) {
   const url = `ws://${host.includes(":") ? host : `${host}:80`}/`;
   let ws = null;
@@ -29,11 +29,14 @@ export function createMa({
   let retryTimer = null;
   let lastHeard = 0;
   let lastError = null;
+  let failed = 0; // attempts in a row that did not get as far as logging in
 
   // Report each distinct problem once, not on every retry.
-  const fail = (text) => {
-    if (text !== lastError) onError(text);
+  // `kind` says which problem it is: "refused", "unreachable" or "other".
+  const fail = (text, kind) => {
+    if (text !== lastError) onError(text, kind);
     lastError = text;
+    onAttempt(++failed);
   };
 
   const remember = (id) => {
@@ -47,7 +50,7 @@ export function createMa({
   };
 
   /** Give up on `socket` for the reason in `text` and schedule a fresh attempt. */
-  function lost(socket, text) {
+  function lost(socket, text, kind = "other") {
     if (ws !== socket) return;
     ws = null;
     socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
@@ -56,7 +59,7 @@ export function createMa({
       loggedIn = false;
       onDisconnect();
     } else if (text) {
-      fail(text);
+      fail(text, kind);
     }
     if (!closing) retryTimer = setTimeout(connect, RETRY_MS);
   }
@@ -86,7 +89,7 @@ export function createMa({
       if (obj.session === -2 || "connections_limit_reached" in obj) {
         return lost(socket, "grandMA2 的遠端連線數已滿，稍後自動重試");
       }
-      if (obj.session === -1) return lost(socket, REFUSED);
+      if (obj.session === -1) return lost(socket, REFUSED, "refused");
       if (obj.session === 0) {
         if (presented === 0) return lost(socket, "grandMA2 沒有給連線編號，稍後自動重試");
         // grandMA2 no longer knows the session we came with (it was restarted): ask for a new one.
@@ -112,16 +115,17 @@ export function createMa({
         });
       }
       if (obj.responseType === "login") {
-        if (!obj.result) return lost(socket, REFUSED);
+        if (!obj.result) return lost(socket, REFUSED, "refused");
         loggedIn = true;
         lastError = null;
+        failed = 0;
         return onConnect();
       }
       if (obj.responseType === "playbacks") onPlaybacks(obj);
       if (obj.responseType === "commandHistory") onHistory(obj);
     };
 
-    const gone = () => lost(socket, `連不上 grandMA2（${host}），稍後自動重試`);
+    const gone = () => lost(socket, `連不上 grandMA2（${host}），稍後自動重試`, "unreachable");
     socket.onerror = gone;
     socket.onclose = gone;
   }
