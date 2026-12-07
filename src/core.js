@@ -18,8 +18,8 @@ const FEEDBACK_MS = 1000; // how often the Grand Master level and onPC's pages a
 const SETTLE_MS = 2000; // after a change of ours, how long a read-back may still show the old value
 const FRAME_MS = 66; // animation frame time
 const KEY_DIM = 0.12; // unselected function-row keys; low so the selected page stands out
-const BREATH_MS = 2400; // one slow rise and fall of a 頁碼鍵 whose page has something running
-const OTHER_PAGES_MS = 1000; // how often the pages behind the other 頁碼鍵 are looked at
+const BREATH_MS = 2400; // one slow rise and fall of the 頁碼鍵 of the page shown
+const BREATH_LOW = 0.3; // its lowest brightness; well above KEY_DIM so it never looks unselected
 const OWN_MOVE_MS = 500; // how long a value change in grandMA2 is taken to be our own
 const MASTER = 8; // index of the ninth fader
 const PAGE_KEYWORD = { button: "ButtonPage", fader: "FaderPage" };
@@ -50,8 +50,6 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
   const faders = new Map(); // exec index -> { stored, running, value }
   const held = new Map(); // note -> what to do on release
   const byMouse = new Set(); // notes held down from the 自訂網頁 (滑鼠操作), not on the APC
-  // Pages other than the one shown, zero-based -> whether an Executor there is running.
-  const runningElsewhere = { button: new Map(), fader: new Map() };
   const pickups = Array.from({ length: 9 }, () => ({ ...createPickup(), key: null, target: null, sentAt: 0 }));
 
   const view = () => (shift ? otherSegment(segment) : segment);
@@ -63,19 +61,10 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
   function onPlaybacks(obj) {
     const store = obj.responseSubType === 3 ? buttons : obj.responseSubType === 2 ? faders : null;
     if (!store) return;
-    const kind = store === buttons ? "button" : "fader";
-    const items = obj.itemGroups?.[0]?.items?.flat() ?? [];
-    // iPage echoes the page that was asked for (one-based). An answer for another page is
-    // either one asked for by requestOtherPages or one for a page we have left.
-    if (obj.iPage !== pages[kind] + 1) {
-      const running = items.some((item) => item.isRun === 1);
-      const changed = runningElsewhere[kind].get(obj.iPage - 1) !== running;
-      runningElsewhere[kind].set(obj.iPage - 1, running);
-      if (changed) render();
-      return;
-    }
+    // iPage echoes the page that was asked for (one-based); drop answers for a page we have left.
+    if (obj.iPage !== pages[store === buttons ? "button" : "fader"] + 1) return;
     store.clear();
-    for (const item of items) {
+    for (const item of obj.itemGroups?.[0]?.items?.flat() ?? []) {
       const fader = item.executorBlocks?.[0]?.fader;
       const entry = {
         name: item.tt?.t ?? "",
@@ -117,21 +106,15 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
     return false;
   }
 
-  /** Whether `fn` is a 頁碼鍵 for a page that is not shown and has an Executor running. */
-  function runsElsewhere(fn) {
-    const kind = PAGE_KIND[fn?.type];
-    return Boolean(kind) && !isActive(fn) && runningElsewhere[kind].get(fn.page - 1) === true;
-  }
-
-  const pageKeys = () => [...config.functionRow, ...config.sideKeys].filter((fn) => PAGE_KIND[fn?.type]);
+  /** Whether `fn` is the 頁碼鍵 of the page shown: that one breathes, so it is found at a glance. */
+  const breathes = (fn) => Boolean(PAGE_KIND[fn?.type]) && isActive(fn);
 
   function functionRgb(fn, note, now) {
     if (!fn || (fn.type === "command" && !fn.command)) return OFF;
     const rgb = fn.color ? hexToRgb(fn.color) : KEY_RGB[fn.type];
-    if (isActive(fn) || held.has(note)) return rgb;
-    // Breathes between the dim level and full, so a still key means nothing is running there.
-    if (runsElsewhere(fn)) return scale(rgb, KEY_DIM + (1 - KEY_DIM) * (1 - Math.cos((now % BREATH_MS) / BREATH_MS * 2 * Math.PI)) / 2);
-    return scale(rgb, KEY_DIM);
+    if (held.has(note)) return rgb;
+    if (breathes(fn)) return scale(rgb, BREATH_LOW + (1 - BREATH_LOW) * (1 - Math.cos((now % BREATH_MS) / BREATH_MS * 2 * Math.PI)) / 2);
+    return isActive(fn) ? rgb : scale(rgb, KEY_DIM);
   }
 
   function execRgb(row, col) {
@@ -171,45 +154,25 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
     for (let i = 0; i < 8; i++) {
       const fn = config.sideKeys[i];
       const note = NOTE_SIDE + i;
-      // A side key has one brightness only, so it blinks where a pad would breathe.
-      apc.setKey(note, dark || !fn ? 0 : isActive(fn) || held.has(note) ? 1 : runsElsewhere(fn) ? 2 : 0);
+      // A side key has one brightness only, so the page shown is simply lit.
+      apc.setKey(note, !dark && fn && (isActive(fn) || held.has(note)) ? 1 : 0);
     }
     apc.flush();
   }
 
   // ---- APC -> grandMA2 ----
 
-  function requestPage(kind, pageIndex) {
-    const common = { requestType: "playbacks", buttonsViewMode: 0, maxRequests: 1, pageIndex };
-    if (kind === "button") ma.request({ ...common, startIndex: [100], itemsCount: [90], itemsType: [3], view: 3, execButtonViewMode: 2 });
-    else ma.request({ ...common, startIndex: [0], itemsCount: [15], itemsType: [2], view: 2, execButtonViewMode: 1 });
-  }
-
   function requestPlaybacks() {
-    requestPage("button", pages.button);
-    requestPage("fader", pages.fader);
-  }
-
-  /** Look at every page that has a 頁碼鍵 and is not the one shown, to tell whether something runs there. */
-  function requestOtherPages() {
-    const asked = new Set();
-    for (const fn of pageKeys()) {
-      const kind = PAGE_KIND[fn.type];
-      const id = `${kind}:${fn.page}`;
-      if (asked.has(id) || pages[kind] === fn.page - 1) continue;
-      asked.add(id);
-      requestPage(kind, fn.page - 1);
-    }
+    const common = { requestType: "playbacks", buttonsViewMode: 0, maxRequests: 1 };
+    ma.request({ ...common, startIndex: [100], itemsCount: [90], pageIndex: pages.button, itemsType: [3], view: 3, execButtonViewMode: 2 });
+    ma.request({ ...common, startIndex: [0], itemsCount: [15], pageIndex: pages.fader, itemsType: [2], view: 2, execButtonViewMode: 1 });
   }
 
   /** `fromMa`: the page was changed on onPC and the APC is following, so nothing is sent back. */
   function setPage(kind, index, fromMa = false) {
     if (pages[kind] === index) return;
-    const store = kind === "button" ? buttons : faders;
-    // What the page being left looked like stands until it is next looked at.
-    if (store.size) runningElsewhere[kind].set(pages[kind], [...store.values()].some((e) => e.running));
     pages[kind] = index;
-    store.clear();
+    (kind === "button" ? buttons : faders).clear();
     syncPickups();
     if (!fromMa) {
       pageChangedAt = Date.now();
@@ -365,8 +328,6 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
     ma?.close();
     buttons.clear();
     faders.clear();
-    runningElsewhere.button.clear();
-    runningElsewhere.fader.clear();
     waitingSince = Date.now();
     const trying = { ma: "connecting", maMessage: null, maProblem: null, attempt: 0 };
     setStatus(trying);
@@ -400,11 +361,10 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
 
   const pollTimer = setInterval(requestPlaybacks, POLL_MS);
   const feedbackTimer = setInterval(requestFeedback, FEEDBACK_MS);
-  const otherPagesTimer = setInterval(requestOtherPages, OTHER_PAGES_MS);
   let animating = true;
   const frameTimer = setInterval(() => {
     // One extra frame after an animation ends puts the normal display back.
-    const now = !ma.connected || Date.now() - waveStart < WAVE_MS || config.functionRow.some(runsElsewhere);
+    const now = !ma.connected || Date.now() - waveStart < WAVE_MS || config.functionRow.some(breathes);
     if (now || animating) render();
     animating = now;
   }, FRAME_MS);
@@ -516,7 +476,6 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
       quitting = true;
       clearInterval(pollTimer);
       clearInterval(feedbackTimer);
-      clearInterval(otherPagesTimer);
       clearInterval(frameTimer);
       for (let note = 0; note < 64; note++) apc.setPad(note, OFF);
       apc.flush();

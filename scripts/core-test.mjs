@@ -174,17 +174,25 @@ test("dragging a fader on the page sets the level, and the real fader then has t
   assert.equal(t.inputs().length, 1, "an empty fader and a level out of range send nothing");
 });
 
-test("the key of a page with something running breathes; the others keep still", async (ctx) => {
+test("only the key of the page shown breathes; the other page keys stay dim and still", async (ctx) => {
   const t = await start(ctx);
   const note = (i) => 8 + i; // function row, top row: pads 8-15
   const levels = (i) => new Set(apc.history.filter(([n]) => n === note(i)).map(([, rgb]) => rgb));
-  assert.ok(await t.until(() => t.seen.some((m) => m.requestType === "playbacks" && m.pageIndex === 1)), "page 2 must be looked at");
   await new Promise((r) => setTimeout(r, WAVE_MS + 300)); // the rainbow shown on connecting has to be over
   apc.history.length = 0;
   await new Promise((r) => setTimeout(r, 1300)); // half a breath
-  assert.ok(levels(1).size > 3, "the key of page 2 must change brightness");
-  assert.ok(levels(0).size <= 1, "the key of the page shown stays as it is");
-  assert.ok(levels(2).size <= 1, "the key of a page with nothing running stays as it is");
+  assert.ok(levels(0).size > 3, "the key of page 1, the page shown, must change brightness");
+  // Page 2 has something running, page 3 has not: neither may draw the eye.
+  for (const i of [1, 2]) {
+    assert.ok(levels(i).size <= 1, "a key of another page must not change");
+    assert.deepEqual(apc.pads.get(note(i)), [17, 0, 31], "and stays at the dim level");
+  }
+  t.core.press("fn", 1, true); // go to page 2
+  t.core.press("fn", 1, false);
+  apc.history.length = 0;
+  await new Promise((r) => setTimeout(r, 1300));
+  assert.ok(levels(1).size > 3, "after changing page the breathing moves to the new page");
+  assert.ok(levels(0).size <= 1, "and the key of the page left goes still");
 });
 
 test("a quote in the feedback does not blind the Grand Master read-back", async (ctx) => {
