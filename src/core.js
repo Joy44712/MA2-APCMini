@@ -333,6 +333,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
       onHistory,
       onError: (text, kind) => setStatus({ ma: "error", maMessage: text, maProblem: kind }),
       onAttempt: (attempt) => setStatus({ attempt }),
+      onLog,
     });
   }
   connectMa(login);

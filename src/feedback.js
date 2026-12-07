@@ -52,3 +52,17 @@ export function parseRemotes(rows) {
   }
   return found;
 }
+
+/**
+ * grandMA2 does not escape a double quote inside a feedback line, so a commandHistory
+ * answer holding one is not valid JSON. This reads the lines out of such an answer
+ * anyway: each row ends at a quote followed by "]" and then "," or "]".
+ * Returns { responseType, data } like the parsed answer, or null when `text` is not one.
+ */
+export function looseHistory(text) {
+  const at = text.indexOf('"data"');
+  if (at < 0 || !text.includes('"commandHistory"')) return null;
+  const data = [];
+  for (const match of text.slice(at).matchAll(/\[\s*"(.*?)"\s*\](?=\s*[,\]])/gs)) data.push([match[1]]);
+  return data.length ? { responseType: "commandHistory", data } : null;
+}

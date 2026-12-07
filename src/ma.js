@@ -10,6 +10,7 @@
 // instead of using up another one. An id it no longer knows is answered with
 // session 0, and a new one is asked for.
 import { createHash } from "node:crypto";
+import { looseHistory } from "./feedback.js";
 
 export const RETRY_MS = 3000;
 const KEEPALIVE_MS = 1000;
@@ -19,7 +20,7 @@ const REFUSED = "grandMA2 拒絕登入：帳號或密碼錯誤，或該使用者
 
 export function createMa({
   host, username, password, session: remembered = 0, onSession = () => {},
-  onConnect, onDisconnect, onPlaybacks, onHistory = () => {}, onError, onAttempt = () => {},
+  onConnect, onDisconnect, onPlaybacks, onHistory = () => {}, onError, onAttempt = () => {}, onLog = () => {},
 }) {
   const url = `ws://${host.includes(":") ? host : `${host}:80`}/`;
   let ws = null;
@@ -30,6 +31,7 @@ export function createMa({
   let lastHeard = 0;
   let lastError = null;
   let failed = 0; // attempts in a row that did not get as far as logging in
+  let looseLogged = false;
 
   // Report each distinct problem once, not on every retry.
   // `kind` says which problem it is: "refused", "unreachable" or "other".
@@ -83,7 +85,12 @@ export function createMa({
       lastHeard = Date.now();
       let obj;
       // grandMA2 does not escape quotes in command feedback, so a line with a " in it is not valid JSON.
-      try { obj = JSON.parse(e.data); } catch { return; }
+      try { obj = JSON.parse(e.data); } catch {
+        obj = looseHistory(e.data);
+        if (!obj) return;
+        if (!looseLogged) onLog("grandMA2 的指令回饋含引號，已改用寬鬆方式讀取");
+        looseLogged = true;
+      }
       if (obj.status === "server ready") {
         presented = session;
         return raw({ session });

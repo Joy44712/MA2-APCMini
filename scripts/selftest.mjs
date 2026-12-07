@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { padCell, padNote, buttonExecIndex, faderExecIndex } from "../src/layout.js";
 import { createPickup, retarget, move } from "../src/pickup.js";
-import { parseFeedback, parseRemotes } from "../src/feedback.js";
+import { parseFeedback, parseRemotes, looseHistory } from "../src/feedback.js";
 import { remoteCommands } from "../src/hardkeys.js";
 import { appearanceRgb } from "../src/color.js";
 
@@ -96,4 +96,15 @@ test("console keys only touch the MIDI remotes this program made", () => {
   const off = remoteCommands(existing, [], "1");
   assert.deepEqual(off, ["Assign Remote 2.3 /type=None /keycode=None"]);
   for (const text of [...off, ...remoteCommands([], [[0, "ENTER"]], "16")]) assert.ok(!text.includes('"'));
+});
+
+test("a quote in the feedback does not stop the Grand Master and pages from being read", () => {
+  // What grandMA2 sends after a 自訂指令鍵 with a quoted name: the quotes are not escaped.
+  const text = '{"responseType":"commandHistory","data":[["SpecialMaster 2.1 Grand  35.00%"],["Global : $BUTTONPAGE = 3"],["Executing : Go Macro "開場""],["Executing : List SpecialMaster 2.1"]],"worldIndex":0}';
+  assert.throws(() => JSON.parse(text));
+  const answer = looseHistory(text);
+  assert.equal(answer.data.length, 4);
+  assert.equal(answer.data[2][0], 'Executing : Go Macro "開場"');
+  assert.deepEqual(parseFeedback(answer.data), { grandMaster: 0.35, buttonPage: 3, faderPage: null });
+  assert.equal(looseHistory('{"responseType":"playbacks","oops'), null);
 });
