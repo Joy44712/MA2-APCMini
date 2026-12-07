@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCore } from "./core.js";
 import { RETRY_MS } from "./ma.js";
-import { loadSettings, saveSettings, loadSession, saveSession } from "./store.js";
+import { loadSettings, saveSettings, loadSession, saveSession, keepDeleted } from "./store.js";
 import { startWeb } from "./web.js";
 import { createLog } from "./log.js";
 import { HARDKEYS } from "./hardkeys.js";
@@ -129,7 +129,11 @@ const ACTIONS = {
   create: (a) => addProfile(settings, a.name, shippedProfile),
   copy: (a) => copyProfile(settings, a.from, a.name),
   rename: (a) => renameProfile(settings, a.from, a.name),
-  delete: (a) => deleteProfile(settings, a.name),
+  delete: (a) => {
+    // Kept as an export file first, so a 配置 deleted by mistake can be imported again.
+    keepDeleted(path.join(path.dirname(settingsFile), "deleted"), String(a.name), exportProfile(settings, a.name));
+    deleteProfile(settings, a.name);
+  },
   setKey: (a) => setKey(settings, a.name, a.area, a.index, a.key),
   setDimLevel: (a) => setDimLevel(settings, a.name, a.level),
   import: (a) => importProfile(settings, a.text),

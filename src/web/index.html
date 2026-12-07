@@ -239,7 +239,7 @@ dialog.dialog form{display:flex;flex-direction:column;gap:var(--space-4);margin:
 </dialog>
 <dialog class="dialog" id="dlg-del" role="alertdialog" aria-labelledby="del-t" aria-describedby="del-d">
   <h2 id="del-t" class="clamp2"></h2>
-  <p id="del-d">這份配置的功能列、側鍵、顏色與亮度設定會一起刪除，刪除後無法復原。</p>
+  <p id="del-d">這份配置的功能列、側鍵、顏色與亮度設定會一起刪除。刪除前會自動備份到設定資料夾的 deleted 資料夾，可用匯入救回。</p>
   <div class="dialog-actions"><button class="btn" data-act="export" style="margin-right:auto">先匯出備份</button><button class="btn" data-close>取消</button><button class="btn btn-danger" id="del-ok">刪除配置</button></div>
 </dialog>
 <dialog class="dialog" id="dlg-imp" role="alertdialog" aria-labelledby="imp-t">

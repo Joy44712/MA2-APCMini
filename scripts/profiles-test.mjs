@@ -5,6 +5,10 @@ import assert from "node:assert/strict";
 import {
   copyProfile, renameProfile, deleteProfile, setKey, setDimLevel, exportProfile, importProfile,
 } from "../src/profiles.js";
+import { keepDeleted } from "../src/store.js";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const blank = () => ({ dimLevel: 0.4, functionRow: Array(16).fill(null), sideKeys: Array(8).fill(null) });
 const fresh = () => ({ activeProfile: "預設", profiles: { 預設: blank() } });
@@ -69,4 +73,23 @@ test("files that are not a valid 配置 are refused and change nothing", () => {
   badKey.sideKeys[0] = { type: "buttonPage", page: 0 };
   assert.throws(() => importProfile(s, wrap(badKey)), /頁碼/);
   assert.deepEqual(Object.keys(s.profiles), ["預設"]);
+});
+
+test("a deleted 配置 can be imported again from its backup, and only the newest ten are kept", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ma2apc-"));
+  try {
+    const s = fresh();
+    copyProfile(s, "預設", "週日: 晚場");
+    setKey(s, "週日: 晚場", "functionRow", 0, { type: "buttonPage", page: 3 });
+    const file = keepDeleted(dir, "週日: 晚場", exportProfile(s, "週日: 晚場"), new Date(2026, 0, 1, 0, 0, 30));
+    deleteProfile(s, "週日: 晚場");
+    importProfile(s, readFileSync(file, "utf8"));
+    assert.deepEqual(s.profiles["週日: 晚場"].functionRow[0], { type: "buttonPage", page: 3 });
+    for (let i = 0; i < 12; i++) keepDeleted(dir, "舊", "{}", new Date(2025, 0, 1, 0, 0, i));
+    const left = readdirSync(dir);
+    assert.equal(left.length, 10);
+    assert.ok(left.includes(path.basename(file)), "the newest backup must survive the clean-up");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

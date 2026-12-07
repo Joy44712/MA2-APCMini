@@ -320,7 +320,7 @@ function doAct(a) {
   if (a === "export") flush().then(() => { location.href = `/api/export?name=${encodeURIComponent(state.activeProfile)}`; });
   if (a === "import") { const d = document.querySelector("dialog[open]"); if (d) d.close(); $("import-file").value = ""; $("import-file").click(); }
 }
-$("del-ok").onclick = async () => { const n = state.activeProfile; $("dlg-del").close(); manage({ action: "delete", name: n }, () => `已刪除「${n}」`); };
+$("del-ok").onclick = async () => { const n = state.activeProfile; $("dlg-del").close(); manage({ action: "delete", name: n }, () => `已刪除「${n}」，備份在 deleted 資料夾，可用匯入救回`); };
 $("import-file").onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
   const r = await run({ action: "import", text: await f.text() });
