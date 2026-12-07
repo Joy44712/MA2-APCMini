@@ -20,6 +20,7 @@ let live = null; // what the APC shows right now
 let offline = false; // the app stopped answering
 let sel = null; // { zone: "fn" | "side", i }
 let saveState = "saved";
+let play = false; // 滑鼠操作: the picture works the APC. Never remembered, so every visit starts with it off.
 
 // ---- talking to the app ----
 
@@ -106,7 +107,8 @@ function renderConn() {
   if (c.ma === "login") b.push(`<div class="banner is-error" role="alert"><span class="banner-icon"><span class="ic-err"></span></span><span style="flex:1">grandMA2 拒絕登入。請到桌面視窗修改帳號或密碼。</span></div>`);
   if (c.apc === "missing") b.push(`<div class="banner is-warn" role="status"><span class="banner-icon"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 12v2M11 12v2" stroke="currentColor" stroke-width="1.4"/></svg></span><span style="flex:1">找不到 APC。圖上照常顯示 grandMA2 的狀態，接上 APC 後燈號會同步。</span></div>`);
   if (c.apc === "lost") b.push(`<div class="banner is-error" role="alert"><span class="banner-icon"><span class="ic-err"></span></span><span style="flex:1">APC 已斷線。重新插上 USB 會自動接回。</span></div>`);
-  put("banners", b.slice(0, 1).join(""));
+  const playing = play ? `<div class="banner is-warn" role="status"><span class="banner-icon"><span class="dot is-busy"></span></span><span style="flex:1">滑鼠操作已開啟：在圖上按鍵、拖推桿會直接操作 grandMA2。要改按鍵用途請先關閉。</span></div>` : "";
+  put("banners", b.slice(0, 1).join("") + playing);
   const r = $("retry-now"); if (r) r.onclick = () => post({ action: "retry" });
 }
 function renderStats() {
@@ -115,12 +117,12 @@ function renderStats() {
 }
 function renderExec() {
   const empty = (title) => `<div class="pad exec" title="${title}" style="background:transparent;box-shadow:inset 0 0 0 1px var(--line)"></div>`;
-  put("exec", live.pads.map((e) => {
+  put("exec", live.pads.map((e, i) => {
     if (!e) return empty("這一欄沒有 Executor");
     const num = `${live.buttonPage}.${e.number}`;
     if (!e.rgb) return empty(`Executor ${num}：沒有內容`);
     const tip = esc(`Executor ${num}${e.name ? `：${e.name}` : ""}（${e.running ? "執行中" : "有存未執行"}）`);
-    return `<div class="pad exec" data-tip="${tip}" title="${tip}" style="justify-content:flex-end;${padStyle(hex(e.rgb), e.running)}"><span class="nm clamp2">${esc(e.name)}</span></div>`;
+    return `<div class="pad exec" data-x="${i}" data-tip="${tip}" title="${tip}" style="justify-content:flex-end;${padStyle(hex(e.rgb), e.running)}"><span class="nm clamp2">${esc(e.name)}</span></div>`;
   }).join(""));
 }
 function keyButtons(zone) {
@@ -145,13 +147,13 @@ function renderKeys() {
 function renderFaders() {
   const span = 134;
   // value: where grandMA2 is (null: not read yet). physical: where the fader is (null: not moved yet).
-  const one = (f, label, name) => {
+  const one = (f, label, name, index) => {
     const v = pct(f.value ?? 0), at = f.physical === null ? null : pct(f.physical), wait = f.waiting && f.value !== null;
     const tip = !wait ? `推桿 ${label}：${f.value === null ? "還沒讀到數值" : `${v}%`}` : at === null ? `推桿 ${label}：grandMA2 目前 ${v}%，推到相同位置才接手` : `推桿 ${label}：grandMA2 目前 ${v}%，實體推桿在 ${at}%，推到相同位置才接手`;
-    return `<div class="fd${wait ? " wait" : ""}" title="${esc(tip)}"><div class="rail"><i class="bg"></i><i class="ma" style="height:${Math.round(v / 100 * span)}px"></i>${wait ? `<i class="ghost" style="bottom:${Math.round(v / 100 * span) + 2}px"></i>` : ""}${at === null ? "" : `<i class="cap" style="bottom:${Math.round(at / 100 * span)}px"></i>`}</div><span class="v num">${f.value === null ? "—" : `${v}%`}</span><span class="n">${esc(name || "—")}</span></div>`;
+    return `<div class="fd${wait ? " wait" : ""}" data-fd="${index}" title="${esc(tip)}"><div class="rail"><i class="bg"></i><i class="ma" style="height:${Math.round(v / 100 * span)}px"></i>${wait ? `<i class="ghost" style="bottom:${Math.round(v / 100 * span) + 2}px"></i>` : ""}${at === null ? "" : `<i class="cap" style="bottom:${Math.round(at / 100 * span)}px"></i>`}</div><span class="v num">${f.value === null ? "—" : `${v}%`}</span><span class="n">${esc(name || "—")}</span></div>`;
   };
-  put("faders", `<div class="grid8">${live.strips.map((s) => (s ? one(s, `${live.faderPage}.${s.number}`, s.name) : '<div class="fd"></div>')).join("")}</div>${one(live.master, "GM", "總亮度")}`);
-  put("track", live.strips.map((s) => `<div class="${s?.waiting ? "blink" : s?.running ? "on" : ""}"></div>`).join(""));
+  put("faders", `<div class="grid8">${live.strips.map((s, i) => (s ? one(s, `${live.faderPage}.${s.number}`, s.name, i) : '<div class="fd"></div>')).join("")}</div>${one(live.master, "GM", "總亮度", 8)}`);
+  put("track", live.strips.map((s, i) => `<div ${s ? `data-t="${i}" ` : ""}class="${s?.waiting ? "blink" : s?.running ? "on" : ""}"></div>`).join(""));
 }
 const savedHtml = () => (saveState === "saving" ? '<span class="spinner"></span>儲存中' : `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.8" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>已自動儲存到「${esc(state.activeProfile)}」`);
 function renderAssign() {
@@ -247,7 +249,53 @@ document.addEventListener("contextmenu", (e) => {
   m.querySelector(".menu-item:not(:disabled)")?.focus();
 });
 
+// ---- 滑鼠操作 ----
+// While it is on, the picture is the APC: a key is down for as long as the mouse button is,
+// and dragging on a fader sets its level. Inputs go out one after another so that a
+// release can never overtake its press.
+
+let inputs = Promise.resolve();
+const sendInput = (what) => { inputs = inputs.then(() => fetch("/api/input", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(what) })).catch(() => {}); };
+const PLAY_TARGETS = "[data-x],[data-z],[data-t],.fd[data-fd]";
+let pressed = null; // { zone, index } of the key the mouse holds
+let drag = null; // { index, rect } of the fader being dragged
+let slideNext = null, sliding = false; // newest level not sent yet; only the newest matters
+async function slideTo(index, value) {
+  slideNext = { kind: "slide", index, value };
+  if (sliding) return;
+  sliding = true;
+  while (slideNext) { const what = slideNext; slideNext = null; sendInput(what); await inputs; }
+  sliding = false;
+}
+const dragValue = (e) => Math.max(0, Math.min(1, (drag.rect.bottom - e.clientY) / drag.rect.height));
+function setPlay(on) {
+  play = on;
+  $("play").setAttribute("aria-checked", on);
+  document.body.classList.toggle("is-play", on);
+  if (on) { if (sel) deselect(); closeMenus(); } else { pressed = drag = null; sendInput({ kind: "release" }); }
+  renderConn();
+}
+$("play").onclick = () => setPlay(!play);
+document.addEventListener("pointerdown", (e) => {
+  if (!play || e.button !== 0) return;
+  const fd = e.target.closest(".fd[data-fd] .rail");
+  if (fd) { e.preventDefault(); drag = { index: +fd.parentElement.dataset.fd, rect: fd.getBoundingClientRect() }; slideTo(drag.index, dragValue(e)); return; }
+  const k = e.target.closest("[data-x],[data-z],[data-t]"); if (!k) return;
+  e.preventDefault();
+  const d = k.dataset;
+  pressed = d.x ? { zone: "exec", index: +d.x } : d.t ? { zone: "track", index: +d.t } : { zone: d.z, index: +d.i };
+  sendInput({ kind: "press", ...pressed, down: true });
+});
+addEventListener("pointermove", (e) => { if (drag) slideTo(drag.index, dragValue(e)); });
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => {
+  drag = null;
+  if (pressed) sendInput({ kind: "press", ...pressed, down: false });
+  pressed = null;
+});
+document.addEventListener("contextmenu", (e) => { if (play && e.target.closest(PLAY_TARGETS)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
 document.addEventListener("click", (e) => {
+  if (play && e.target.closest(PLAY_TARGETS)) return; // handled as a press above
   const ka = e.target.closest("[data-kact]"); if (ka) { closeMenus(); keyMenu(ka.dataset.kact); return; }
   const k = e.target.closest("[data-z]"); if (k) { const z = k.dataset.z, i = +k.dataset.i; (sel && sel.zone === z && sel.i === i) ? deselect() : select(z, i); return; }
   const ex = e.target.closest(".exec[data-tip]"); if (ex && isPhone()) { toast(ex.dataset.tip); return; }

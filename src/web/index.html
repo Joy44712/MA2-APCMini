@@ -37,6 +37,9 @@ body{background:var(--panel)}
 .stat b.plain{color:var(--text);font-size:18px}
 #banners{padding:0 24px}
 #banners .banner{margin-top:12px}
+/* 滑鼠操作: provisional, until the design covers this mode. */
+.is-play .exec[data-x],.is-play [data-t],.is-play .fd[data-fd] .rail{cursor:pointer}
+.is-play .fd[data-fd] .rail{touch-action:none}
 </style>
 </head>
 <body>
@@ -69,6 +72,9 @@ body{background:var(--panel)}
   <button class="btn btn-text desk-only" data-act="export" style="color:var(--muted)">匯出</button>
   <input type="file" id="import-file" accept=".json,application/json" hidden>
   <span class="spacer"></span>
+  <span class="conn" id="play-l">滑鼠操作</span>
+  <button class="switch" id="play" role="switch" aria-checked="false" aria-labelledby="play-l"></button>
+  <span class="vsep" aria-hidden="true"></span>
   <span class="conn" id="conn-ma"></span>
   <span class="conn" id="conn-apc"></span>
 </header>

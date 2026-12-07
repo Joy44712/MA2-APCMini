@@ -26,8 +26,9 @@ const BODY_MAX = 1_000_000;
  * getState(): settings the page shows. getLive(): what the APC shows right now.
  * act(action): carry out a change, throwing an Error whose message is for the user.
  * exportFile(name): { filename, text }.
+ * input(what): 滑鼠操作, a key or fader worked from the page. onLeave(): a page went away.
  */
-export function startWeb({ port, getState, getLive, act, exportFile }) {
+export function startWeb({ port, getState, getLive, act, exportFile, input, onLeave }) {
   const clients = new Set();
   let lastLive = "";
 
@@ -62,7 +63,7 @@ export function startWeb({ port, getState, getLive, act, exportFile }) {
       if (req.method === "GET" && url.pathname === "/api/events") {
         res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        req.on("close", () => { clients.delete(res); onLeave(); });
         event(res, "state", getState());
         return event(res, "live", getLive());
       }
@@ -73,6 +74,15 @@ export function startWeb({ port, getState, getLive, act, exportFile }) {
           "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
         });
         return res.end(text);
+      }
+      if (req.method === "POST" && url.pathname === "/api/input") {
+        let body = "";
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 1000) return json(res, 413, { error: "too large" });
+        }
+        input(JSON.parse(body));
+        return json(res, 200, {});
       }
       if (req.method === "POST" && url.pathname === "/api/act") {
         let body = "";

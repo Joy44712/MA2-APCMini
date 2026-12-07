@@ -150,6 +150,13 @@ async function act(action) {
   return result;
 }
 
+/** 滑鼠操作: a key or fader worked from the 自訂網頁. Changes no setting, so nothing is saved. */
+function input(what) {
+  if (what?.kind === "press") core.press(what.zone, what.index, what.down === true);
+  else if (what?.kind === "slide") core.slide(what.index, what.value);
+  else if (what?.kind === "release") core.releaseMouse();
+}
+
 const openWeb = () => web && shell.openExternal(web.url);
 
 /** Try grandMA2 again now instead of waiting for the next automatic attempt. */
@@ -336,6 +343,9 @@ async function start() {
     getState: webState,
     getLive: () => core.snapshot(),
     act,
+    input,
+    // A page closed with the mouse still down must not leave a key held in grandMA2.
+    onLeave: () => core.releaseMouse(),
     exportFile: (name) => ({ filename: `${name}.配置.json`, text: exportProfile(settings, name) }),
   });
 

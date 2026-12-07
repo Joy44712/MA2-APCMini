@@ -49,6 +49,7 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
   const buttons = new Map(); // exec index -> { stored, running, rgb }
   const faders = new Map(); // exec index -> { stored, running, value }
   const held = new Map(); // note -> what to do on release
+  const byMouse = new Set(); // notes held down from the 自訂網頁 (滑鼠操作), not on the APC
   // Pages other than the one shown, zero-based -> whether an Executor there is running.
   const runningElsewhere = { button: new Map(), fader: new Map() };
   const pickups = Array.from({ length: 9 }, () => ({ ...createPickup(), key: null, target: null, sentAt: 0 }));
@@ -446,6 +447,52 @@ export function createCore({ login, config, onStatus, session = 0, onSession = (
         strips,
         master: { value: masterLevel, physical: pickups[MASTER].physical, waiting: !pickups[MASTER].picked },
       };
+    },
+
+    /**
+     * 滑鼠操作: press (`down`) or release a key as if it were pressed on the APC.
+     * `zone` and `index` follow snapshot(): "exec" 0-47 and "fn" 0-15 from the top-left,
+     * "track" 0-7 from the left, "side" 0-7 from the top. Anything else is ignored.
+     */
+    press(zone, index, down) {
+      const count = { exec: EXEC_ROWS * COLUMNS, fn: 2 * COLUMNS, track: COLUMNS, side: 8 }[zone];
+      if (!count || !Number.isInteger(index) || index < 0 || index >= count) return;
+      const note = zone === "exec" ? padNote(Math.floor(index / COLUMNS), index % COLUMNS)
+        : zone === "fn" ? padNote(EXEC_ROWS + Math.floor(index / COLUMNS), index % COLUMNS)
+        : (zone === "track" ? NOTE_TRACK : NOTE_SIDE) + index;
+      if (down) {
+        if (held.has(note)) return; // already held on the APC itself
+        byMouse.add(note);
+      } else if (!byMouse.delete(note)) return;
+      onNote(note, down);
+    },
+
+    /** Let go of every key the mouse still holds, e.g. when the page is closed mid-press. */
+    releaseMouse() {
+      for (const note of byMouse) onNote(note, false);
+      byMouse.clear();
+    },
+
+    /**
+     * 滑鼠操作: set fader `index` (0-7, 8 for the Grand Master) to `value` (0-1) at once.
+     * The physical fader then has to catch up again, as after any change made in grandMA2.
+     */
+    slide(index, value) {
+      if (!ma.connected || typeof value !== "number" || !(value >= 0 && value <= 1)) return;
+      if (index === MASTER) {
+        masterLevel = value;
+        masterSentAt = Date.now();
+        retarget(pickups[MASTER], value);
+        ma.command(`SpecialMaster 2.1 At ${Math.round(value * 100)}`);
+        return render();
+      }
+      if (!Number.isInteger(index) || index < 0 || index >= COLUMNS) return;
+      const exec = faderExecIndex(index, view());
+      if (exec === null || !faders.get(exec)?.stored) return;
+      ma.request({
+        requestType: "playbacks_userInput", execIndex: exec, pageIndex: pages.fader,
+        faderValue: value, type: 1, maxRequests: 0,
+      });
     },
 
     /** MIDI ports a console key could be sent on (see keyout.js). */
