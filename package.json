@@ -1,6 +1,6 @@
 {
   "name": "ma2-apcmini",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "用 Akai APC Mini MK2 操作 grandMA2 onPC 的 Executor，並以燈號顯示狀態的 Windows 桌面程式。",
   "main": "src/app.js",
   "scripts": {
