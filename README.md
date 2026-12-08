@@ -122,6 +122,6 @@ npm start
 
 和 grandMA2 的 Web Remote 通訊方式參考自 [ArtGateOne/ma2apcmini](https://github.com/ArtGateOne/ma2apcmini)（ISC 授權）。
 
-本專案以 ISC 授權釋出。字體使用 Inter 與 JetBrains Mono，授權文字在 `src/ui/fonts/`。
+本專案以 [ISC 授權](LICENSE)釋出，著作權人為蘇昱弘 Joy。參考與隨附的他人作品列在[第三方聲明](NOTICE.md)。
 
 grandMA2 是 MA Lighting 的商標，APC mini 是 Akai Professional 的商標。本專案與這兩家公司沒有關係。
